@@ -304,7 +304,7 @@ export class HttpApi {
 
     async getTransactions(
         address: Address,
-        opts: {
+        options: {
             limit: number;
             lt?: string;
             hash?: string;
@@ -313,8 +313,7 @@ export class HttpApi {
             archival?: boolean;
         },
     ) {
-        const inclusive = opts.inclusive;
-        delete opts.inclusive;
+        const { inclusive, ...opts } = options;
 
         // Convert hash
         let hash: string | undefined = undefined;
@@ -322,9 +321,10 @@ export class HttpApi {
             hash = Buffer.from(opts.hash, "base64").toString("hex");
         }
 
-        // Adjust limit
+        // The API includes the cursor transaction in the requested limit.
+        const skipCursor = Boolean(opts.hash && opts.lt) && inclusive !== true;
         let limit = opts.limit;
-        if (opts.hash && opts.lt && inclusive !== true) {
+        if (skipCursor) {
             limit++;
         }
 
@@ -339,12 +339,10 @@ export class HttpApi {
         }
 
         // Adjust result
-        if (opts.hash && opts.lt && inclusive !== true) {
+        if (skipCursor) {
             res.shift();
-            return res;
-        } else {
-            return res;
         }
+        return res;
     }
 
     async getMasterchainInfo() {

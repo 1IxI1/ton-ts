@@ -20,6 +20,7 @@ import {
     SignatureDomain,
 } from "@ton/core";
 import { Maybe } from "../../utils/maybe";
+import { getLegacyWalletSeqno } from "../getLegacyWalletSeqno";
 import { createWalletTransferV3 } from "../signing/createWalletTransfer";
 import {
     WalletV3SendArgsSignable,
@@ -92,13 +93,7 @@ export class WalletContractV3R1 implements Contract {
      * Get Wallet Seqno
      */
     async getSeqno(provider: ContractProvider) {
-        let state = await provider.getState();
-        if (state.state.type === "active") {
-            let res = await provider.get("seqno", []);
-            return res.stack.readNumber();
-        } else {
-            return 0;
-        }
+        return getLegacyWalletSeqno(provider, this.init);
     }
 
     /**

@@ -42,6 +42,27 @@ export type WalletV4BasicSendArgs = {
 export type Wallet4SendArgsSigned = WalletV4BasicSendArgs & SendArgsSigned;
 export type Wallet4SendArgsSignable = WalletV4BasicSendArgs & SendArgsSignable;
 
+const walletV4R2CodeHash =
+    "feb5ff6820e2ff0d9483e7e0d62c817d846789fb4ae580c878866d959dabd5c0";
+
+function readV4R2Seqno(code: Buffer, data: Buffer) {
+    try {
+        const codeRoots = Cell.fromBoc(code);
+        if (
+            codeRoots.length !== 1 ||
+            codeRoots[0].hash().toString("hex") !== walletV4R2CodeHash
+        ) {
+            return undefined;
+        }
+        const dataRoots = Cell.fromBoc(data);
+        if (dataRoots.length === 1) {
+            return dataRoots[0].beginParse().loadUint(32);
+        }
+    } catch {
+        // Fall back to the getter if the provider returned incomplete state.
+    }
+}
+
 export class WalletContractV4 implements Contract {
     static create(args: {
         workchain: number;
@@ -111,6 +132,13 @@ export class WalletContractV4 implements Contract {
     async getSeqno(provider: ContractProvider) {
         let state = await provider.getState();
         if (state.state.type === "active") {
+            const { code, data } = state.state;
+            if (code && data) {
+                const seqno = readV4R2Seqno(code, data);
+                if (seqno !== undefined) {
+                    return seqno;
+                }
+            }
             let res = await provider.get("seqno", []);
             return res.stack.readNumber();
         } else {
@@ -287,13 +315,13 @@ export class WalletContractV4 implements Contract {
         },
     >(args: T) {
         return this.createRequest({
+            ...args,
             action: {
                 type: "addPlugin",
                 address: args.address,
                 forwardAmount: args.forwardAmount,
                 queryId: args.queryId,
             },
-            ...args,
         });
     }
 
@@ -305,13 +333,13 @@ export class WalletContractV4 implements Contract {
         },
     >(args: T) {
         return this.createRequest({
+            ...args,
             action: {
                 type: "removePlugin",
                 address: args.address,
                 forwardAmount: args.forwardAmount,
                 queryId: args.queryId,
             },
-            ...args,
         });
     }
 
@@ -324,6 +352,7 @@ export class WalletContractV4 implements Contract {
         },
     >(args: T) {
         return this.createRequest({
+            ...args,
             action: {
                 type: "addAndDeployPlugin",
                 workchain: args.workchain,
@@ -331,7 +360,6 @@ export class WalletContractV4 implements Contract {
                 body: args.body,
                 forwardAmount: args.forwardAmount,
             },
-            ...args,
         });
     }
 

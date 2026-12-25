@@ -1278,8 +1278,25 @@ function loadConfigParams(configBase64: string): Dictionary<number, Cell> {
     return comfigMap;
 }
 
+/**
+ * Load one configuration parameter. Throws if the ID is missing.
+ *
+ * For multiple IDs, decode the BoC once with {@link loadConfigParamsAsSlice}.
+ * Clone a slice before passing it to an individual parser if you need it again.
+ *
+ * @example
+ * ```ts
+ * const params = loadConfigParamsAsSlice(configBase64);
+ * const gas = configParseGasLimitsPrices(params.get(20));
+ * const forwarding = configParseMsgPrices(params.get(24));
+ * ```
+ */
 export function loadConfigParamById(configBase64: string, id: number): Cell {
-    return loadConfigParams(configBase64).get(id)!;
+    const param = loadConfigParams(configBase64).get(id);
+    if (param === undefined) {
+        throw new Error(`Missing config parameter ${id}`);
+    }
+    return param;
 }
 
 export function loadConfigParamsAsSlice(
@@ -1293,7 +1310,15 @@ export function loadConfigParamsAsSlice(
     return params;
 }
 
-export function parseFullConfig(configs: Map<number, Slice>) {
+// Individual parsers advance their slices. Give each read its own cursor.
+function configReader(params: Map<number, Slice>) {
+    return {
+        get: (id: number) => params.get(id)?.clone(),
+    };
+}
+
+export function parseFullConfig(params: Map<number, Slice>) {
+    const configs = configReader(params);
     return {
         configAddress: configParseMasterAddressRequired(configs.get(0)),
         electorAddress: configParseMasterAddressRequired(configs.get(1)),
@@ -1337,7 +1362,8 @@ export function parseFullConfig(configs: Map<number, Slice>) {
     };
 }
 
-export function parseFullerConfig(configs: Map<number, Slice>) {
+export function parseFullerConfig(params: Map<number, Slice>) {
+    const configs = configReader(params);
     return {
         configAddress: configParseMasterAddressRequired(configs.get(0)),
         electorAddress: configParseMasterAddressRequired(configs.get(1)),

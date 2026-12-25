@@ -313,7 +313,14 @@ export class HttpApi {
             archival?: boolean;
         },
     ) {
-        const { inclusive, ...opts } = options;
+        const inclusive = options.inclusive;
+        const opts = {
+            limit: options.limit,
+            lt: options.lt,
+            hash: options.hash,
+            to_lt: options.to_lt,
+            archival: options.archival,
+        };
 
         // Convert hash
         let hash: string | undefined = undefined;

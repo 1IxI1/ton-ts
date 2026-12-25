@@ -67,6 +67,35 @@ describe("HttpApi.getTransactions pagination", () => {
         expect(requests).toEqual([params, params]);
     });
 
+    it("reads pagination options from class getters like ordinary fields", async () => {
+        const { api, requests } = mockApi();
+        const fields = { ...cursor, limit: 1, to_lt: "1", archival: false };
+        class Page {
+            get limit() {
+                return fields.limit;
+            }
+            get lt() {
+                return fields.lt;
+            }
+            get hash() {
+                return fields.hash;
+            }
+            get to_lt() {
+                return fields.to_lt;
+            }
+            get archival() {
+                return fields.archival;
+            }
+        }
+
+        const expected = await api.getTransactions(address, fields);
+        const actual = await api.getTransactions(address, new Page());
+
+        expect(expected).toEqual([transactions[1]]);
+        expect(actual).toEqual(expected);
+        expect(requests[1]).toEqual(requests[0]);
+    });
+
     it("keeps the first transaction when a cursor is added in flight", async () => {
         const { api, requests } = mockApi();
         const opts = { limit: 2 };

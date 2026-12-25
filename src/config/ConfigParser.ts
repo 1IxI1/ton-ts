@@ -5,7 +5,7 @@ import {
     Dictionary,
     DictionaryValue,
     Builder,
-    loadExtraCurrency,
+    loadMaybeExtraCurrency,
     ExtraCurrency,
 } from "@ton/core";
 
@@ -191,9 +191,8 @@ export function configParse7(slice: Slice | null | undefined) {
         throw Error("No config7 slice");
     }
 
-    return {
-        toMint: loadExtraCurrency(slice.loadRef()),
-    };
+    const toMint: ExtraCurrency = loadMaybeExtraCurrency(slice) ?? {};
+    return { toMint };
 }
 
 // _ mandatory_params:(Hashmap 32 True) = ConfigParam 9;
@@ -347,12 +346,19 @@ export function configParse18(
         .values();
 }
 
+// capabilities#c4 version:uint32 capabilities:uint64 = GlobalVersion;
+// _ GlobalVersion = ConfigParam 8;
 export function configParse8(slice: Slice | null | undefined) {
     if (!slice) {
         return {
             version: 0,
             capabilities: 0n,
         };
+    }
+
+    const magic = slice.loadUint(8);
+    if (magic !== 0xc4) {
+        throw new Error("Invalid config8");
     }
 
     const version = slice.loadUint(32);

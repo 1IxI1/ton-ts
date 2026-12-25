@@ -26,11 +26,12 @@ export class JettonMaster implements Contract {
         return res.stack.readAddress();
     }
 
+    /** `adminAddress` is null when the master reports `addr_none`. */
     async getJettonData(provider: ContractProvider) {
         let res = await provider.get("get_jetton_data", []);
         let totalSupply = res.stack.readBigNumber();
         let mintable = res.stack.readBoolean();
-        let adminAddress = res.stack.readAddress();
+        let adminAddress = res.stack.readAddressOpt();
         let content = res.stack.readCell();
         let walletCode = res.stack.readCell();
         return {

@@ -34,7 +34,7 @@ describe("JettonMaster", () => {
         ).toBe(true);
         expect(jettonData.mintable).toBe(true);
         expect(
-            jettonData.adminAddress.equals(
+            jettonData.adminAddress?.equals(
                 Address.parse(
                     "EQCppzUtmGSMg3FIRlFLzhToqbaC0xjmjzOn0o7H4M8Aua1t",
                 ),

@@ -19,6 +19,10 @@ export class JettonWallet implements Contract {
         this.address = address;
     }
 
+    /**
+     * Returns 0n for uninitialized and frozen wallets. A frozen wallet's
+     * stored jetton balance is unavailable until the wallet is unfrozen.
+     */
     async getBalance(provider: ContractProvider) {
         let state = await provider.getState();
         if (state.state.type !== "active") {

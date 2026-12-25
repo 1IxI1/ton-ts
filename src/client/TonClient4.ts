@@ -44,7 +44,7 @@ export type TonClient4Parameters = {
     endpoint: string;
 
     /**
-     * HTTP request timeout in milliseconds.
+     * HTTP request timeout in milliseconds. Defaults to 5000; 0 disables the timeout.
      */
     timeout?: number;
 
@@ -69,8 +69,8 @@ export class TonClient4 {
 
     constructor(args: TonClient4Parameters) {
         this.#axios = axios.create();
-        this.#endpoint = args.endpoint;
-        this.#timeout = args.timeout || 5000;
+        this.#endpoint = args.endpoint.replace(/\/+$/, "");
+        this.#timeout = args.timeout ?? 5000;
         this.#adapter = args.httpAdapter;
         if (args.requestInterceptor) {
             this.#axios.interceptors.request.use(args.requestInterceptor);
@@ -335,28 +335,32 @@ export class TonClient4 {
         name: string,
         args?: TupleItem[],
     ) {
-        let tail =
-            args && args.length > 0
-                ? "/" +
-                  toUrlSafe(
-                      serializeTuple(args)
-                          .toBoc({ idx: false, crc32: false })
-                          .toString("base64"),
-                  )
-                : "";
-        let url =
+        const argsBoc = args?.length
+            ? serializeTuple(args)
+                  .toBoc({ idx: false, crc32: false })
+                  .toString("base64")
+            : "";
+        const url =
             this.#endpoint +
             "/block/" +
             seqno +
             "/" +
             address.toString({ urlSafe: true }) +
             "/run/" +
-            encodeURIComponent(name) +
-            tail;
-        let res = await this.#axios.get(url, {
-            adapter: this.#adapter,
-            timeout: this.#timeout,
-        });
+            encodeURIComponent(name);
+        const config = { adapter: this.#adapter, timeout: this.#timeout };
+        // ton-api-v4 sets maxParamLength to 500. Since this is a multiple of
+        // four, removing base64 padding cannot bring a longer stack under it.
+        const res =
+            argsBoc.length > 500
+                ? await this.#axios.post(url, argsBoc, {
+                      ...config,
+                      headers: { "Content-Type": "text/plain" },
+                  })
+                : await this.#axios.get(
+                      argsBoc ? url + "/" + toUrlSafe(argsBoc) : url,
+                      config,
+                  );
         let runMethod = runMethodCodec.safeParse(res.data);
         if (!runMethod.success) {
             throw Error("Mailformed response");
@@ -447,6 +451,17 @@ function createProvider(
     address: Address,
     init: StateInit | null,
 ): ContractProvider {
+    async function resolveInit() {
+        if (!init) {
+            return null;
+        }
+        // Sends use the latest state even when reads are pinned to a block.
+        const { last } = await client.getLastBlock();
+        return (await client.isContractDeployed(last.seqno, address))
+            ? null
+            : init;
+    }
+
     return {
         async getState(): Promise<ContractState> {
             // Resolve block
@@ -543,41 +558,17 @@ function createProvider(
             };
         },
         async external(message) {
-            // Resolve last
-            let last = await client.getLastBlock();
-
-            // Resolve init
-            let neededInit: StateInit | null = null;
-            if (
-                init &&
-                (await client.getAccountLite(last.last.seqno, address)).account
-                    .state.type !== "active"
-            ) {
-                neededInit = init;
-            }
-
             // Send with state init
             const ext = external({
                 to: address,
-                init: neededInit,
+                init: await resolveInit(),
                 body: message,
             });
             let pkg = beginCell().store(storeMessage(ext)).endCell().toBoc();
             await client.sendMessage(pkg);
         },
         async internal(via, message) {
-            // Resolve last
-            let last = await client.getLastBlock();
-
-            // Resolve init
-            let neededInit: StateInit | null = null;
-            if (
-                init &&
-                (await client.getAccountLite(last.last.seqno, address)).account
-                    .state.type !== "active"
-            ) {
-                neededInit = init;
-            }
+            const neededInit = await resolveInit();
 
             // Resolve bounce
             let bounce = true;

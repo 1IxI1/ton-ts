@@ -265,7 +265,7 @@ export class TonClient {
     }
 
     /**
-     * Fetch transactions inf shards
+     * Fetch all transaction IDs in a shard block
      * @param workchain
      * @param seqno
      * @param shard
@@ -275,12 +275,9 @@ export class TonClient {
         seqno: number,
         shard: string,
     ) {
-        let tx = await this.api.getBlockTransactions(workchain, seqno, shard);
-        if (tx.incomplete) {
-            throw Error("Unsupported");
-        }
+        const tx = await this.api.getBlockTransactions(workchain, seqno, shard);
         return tx.transactions.map((v) => ({
-            account: Address.parseRaw(v.account),
+            account: Address.parse(v.account),
             lt: v.lt,
             hash: v.hash,
         }));

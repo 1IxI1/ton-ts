@@ -273,15 +273,7 @@ export class HttpApi {
                         if (cached) {
                             return cached;
                         }
-                        let loaded = await this.doCall(
-                            "getBlockTransactions",
-                            {
-                                workchain: v.workchain,
-                                seqno: v.seqno,
-                                shard: v.shard,
-                            },
-                            getBlockTransactions,
-                        );
+                        const loaded = await this.loadBlockTransactions(v);
                         await this.shardTransactionsCache.set(v, loaded);
                         return loaded;
                     }),
@@ -365,6 +357,49 @@ export class HttpApi {
             seqno,
             shard,
         });
+    }
+
+    private async loadBlockTransactions(block: {
+        workchain: number;
+        seqno: number;
+        shard: string;
+    }) {
+        const result = await this.doCall(
+            "getBlockTransactions",
+            block,
+            getBlockTransactions,
+        );
+        if (!result.incomplete) {
+            return result;
+        }
+
+        const cursors = new Set<string>();
+        let page = result;
+        while (page.incomplete) {
+            const last = page.transactions[page.transactions.length - 1];
+            if (!last) {
+                throw Error("getBlockTransactions: empty incomplete page");
+            }
+
+            // In v2, after_hash is the account ID without the workchain.
+            const afterHash = Address.parse(last.account).hash.toString("hex");
+            const cursor = `${afterHash}:${last.lt}`;
+            if (cursors.has(cursor)) {
+                throw Error("getBlockTransactions: repeated cursor");
+            }
+            cursors.add(cursor);
+
+            page = await this.doCall(
+                "getBlockTransactions",
+                { ...block, after_lt: last.lt, after_hash: afterHash },
+                getBlockTransactions,
+            );
+            for (const tx of page.transactions) {
+                result.transactions.push(tx);
+            }
+        }
+        result.incomplete = false;
+        return result;
     }
 
     async getTransaction(address: Address, lt: string, hash: string) {

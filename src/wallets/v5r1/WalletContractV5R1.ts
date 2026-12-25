@@ -208,14 +208,15 @@ export class WalletContractV5R1 implements Contract {
     }
 
     /**
-     * Send signed transfer
+     * Send a signed external request. For internal and extension requests,
+     * use createRequest and have the sending contract deliver the body.
      */
     async send(provider: ContractProvider, message: Cell) {
         await provider.external(message);
     }
 
     /**
-     * Sign and send transfer
+     * Sign and send an external transfer. Use createTransfer for internal delivery.
      */
     async sendTransfer(
         provider: ContractProvider,
@@ -229,7 +230,7 @@ export class WalletContractV5R1 implements Contract {
     }
 
     /**
-     * Sign and send add extension request
+     * Add an extension via an external message. Use createAddExtension for internal delivery.
      */
     async sendAddExtension(
         provider: ContractProvider,
@@ -240,7 +241,7 @@ export class WalletContractV5R1 implements Contract {
     }
 
     /**
-     * Sign and send remove extension request
+     * Remove an extension via an external message. Use createRemoveExtension for internal delivery.
      */
     async sendRemoveExtension(
         provider: ContractProvider,
@@ -269,11 +270,11 @@ export class WalletContractV5R1 implements Contract {
         args: T & { messages: MessageRelaxed[]; sendMode: SendMode },
     ): WalletV5R1PackedCell<T> {
         return this.createRequest({
+            ...args,
             actions: this.createActions({
                 messages: args.messages,
                 sendMode: args.sendMode,
             }),
-            ...args,
         });
     }
 
@@ -284,13 +285,13 @@ export class WalletContractV5R1 implements Contract {
         args: T & { extensionAddress: Address },
     ): WalletV5R1PackedCell<T> {
         return this.createRequest({
+            ...args,
             actions: [
                 {
                     type: "addExtension",
                     address: args.extensionAddress,
                 },
             ],
-            ...args,
         });
     }
 
@@ -301,13 +302,13 @@ export class WalletContractV5R1 implements Contract {
         args: T & { extensionAddress: Address },
     ): WalletV5R1PackedCell<T> {
         return this.createRequest({
+            ...args,
             actions: [
                 {
                     type: "removeExtension",
                     address: args.extensionAddress,
                 },
             ],
-            ...args,
         });
     }
 

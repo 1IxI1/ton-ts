@@ -173,14 +173,15 @@ export class WalletContractV5Beta implements Contract {
     }
 
     /**
-     * Send signed transfer
+     * Send a signed external request. For internal and extension requests,
+     * use createRequest and have the sending contract deliver the body.
      */
     async send(provider: ContractProvider, message: Cell) {
         await provider.external(message);
     }
 
     /**
-     * Sign and send transfer
+     * Sign and send an external transfer. Use createTransfer for internal delivery.
      */
     async sendTransfer(
         provider: ContractProvider,
@@ -194,7 +195,7 @@ export class WalletContractV5Beta implements Contract {
     }
 
     /**
-     * Sign and send add extension request
+     * Add an extension via an external message. Use createAddExtension for internal delivery.
      */
     async sendAddExtension(
         provider: ContractProvider,
@@ -205,7 +206,7 @@ export class WalletContractV5Beta implements Contract {
     }
 
     /**
-     * Sign and send remove extension request
+     * Remove an extension via an external message. Use createRemoveExtension for internal delivery.
      */
     async sendRemoveExtension(
         provider: ContractProvider,
@@ -216,7 +217,7 @@ export class WalletContractV5Beta implements Contract {
     }
 
     /**
-     * Sign and send actions batch
+     * Sign and send an external batch. Use createRequest for internal delivery.
      */
     async sendActionsBatch(
         provider: ContractProvider,

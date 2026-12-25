@@ -623,51 +623,49 @@ function createProvider(
             hash: Buffer,
             limit?: number,
         ): Promise<Transaction[]> {
-            // Resolve last
             const useLimit = typeof limit === "number";
-            if (useLimit && limit <= 0) {
-                return [];
-            }
+            const maxCount = useLimit ? Math.trunc(limit) : Infinity;
+            const transactions: Transaction[] = [];
 
-            // Load transactions
-            let transactions: Transaction[] = [];
-            do {
+            while (transactions.length < maxCount) {
                 const txs = await client.getAccountTransactions(
                     address,
                     lt,
                     hash,
                 );
-
-                const firstTx = txs[0].tx;
-                const [firstLt, firstHash] = [firstTx.lt, firstTx.hash()];
-                const needSkipFirst =
-                    transactions.length > 0 &&
-                    firstLt === lt &&
-                    firstHash.equals(hash);
-                if (needSkipFirst) {
-                    txs.shift();
-                }
-
                 if (txs.length === 0) {
                     break;
                 }
+
+                // Keep the initial cursor, but stop if a later page makes no progress.
                 const lastTx = txs[txs.length - 1].tx;
-                const [lastLt, lastHash] = [lastTx.lt, lastTx.hash()];
-                if (lastLt === lt && lastHash.equals(hash)) {
+                const lastHash = lastTx.hash();
+                const sameCursor = lastTx.lt === lt && lastHash.equals(hash);
+                if (transactions.length > 0 && sameCursor) {
                     break;
                 }
 
-                transactions.push(...txs.map((tx) => tx.tx));
-                lt = lastLt;
-                hash = lastHash;
-            } while (useLimit && transactions.length < limit);
+                const firstTx = txs[0].tx;
+                const skipFirst =
+                    transactions.length > 0 &&
+                    firstTx.lt === lt &&
+                    firstTx.hash().equals(hash);
+                let i = skipFirst ? 1 : 0;
+                while (i < txs.length && transactions.length < maxCount) {
+                    transactions.push(txs[i++].tx);
+                }
 
-            // Apply limit
-            if (useLimit) {
-                transactions = transactions.slice(0, limit);
+                if (
+                    !useLimit ||
+                    sameCursor ||
+                    lastTx.prevTransactionLt === 0n
+                ) {
+                    break;
+                }
+                lt = lastTx.lt;
+                hash = lastHash;
             }
 
-            // Return transactions
             return transactions;
         },
     };

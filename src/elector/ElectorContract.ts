@@ -45,6 +45,13 @@ const EntitiesDictValue: DictionaryValue<{
     },
 };
 
+function readUint256Buffer(reader: TupleReader) {
+    return Buffer.from(
+        reader.readBigNumber().toString(16).padStart(64, "0"),
+        "hex",
+    );
+}
+
 export class ElectorContract implements Contract {
     // Please note that we are NOT loading address from config to avoid mistake and send validator money to a wrong contract
     readonly address: Address = Address.parseRaw(
@@ -235,11 +242,6 @@ export class ElectorContract implements Contract {
         const b = new TupleBuilder();
         b.writeNumber(electionId);
         const res = await provider.get("list_complaints", b.build());
-        if (res.stack.peek().type === "null") {
-            return [];
-        }
-        //let tuple = new TupleReader(res.result);
-        const complaintsRaw = new TupleReader(res.stack.readLispList());
 
         const results: {
             id: bigint;
@@ -255,15 +257,15 @@ export class ElectorContract implements Contract {
             vsetId: bigint;
         }[] = [];
 
-        while (complaintsRaw.remaining > 0) {
-            const complaintsEntry = complaintsRaw.readTuple();
+        for (const item of res.stack.readLispList()) {
+            if (item.type !== "tuple") {
+                throw Error("Not a tuple");
+            }
+            const complaintsEntry = new TupleReader(item.items);
             const id = complaintsEntry.readBigNumber();
             const completeUnpackedComplaint = complaintsEntry.readTuple();
             const unpackedComplaints = completeUnpackedComplaint.readTuple();
-            const publicKey = Buffer.from(
-                unpackedComplaints.readBigNumber().toString(16),
-                "hex",
-            );
+            const publicKey = readUint256Buffer(unpackedComplaints);
             // prod_info#34 utime:uint32 mc_blk_ref:ExtBlkRef state_proof:^(MERKLE_PROOF Block)
             // prod_proof:^(MERKLE_PROOF ShardState) = ProducerInfo;
             // no_blk_gen from_utime:uint32 prod_info:^ProducerInfo = ComplaintDescr;
@@ -273,20 +275,17 @@ export class ElectorContract implements Contract {
             const severity = unpackedComplaints.readNumber();
             const rewardAddress = new Address(
                 -1,
-                Buffer.from(
-                    unpackedComplaints.readBigNumber().toString(16),
-                    "hex",
-                ),
+                readUint256Buffer(unpackedComplaints),
             );
             const paid = unpackedComplaints.readBigNumber();
             const suggestedFine = unpackedComplaints.readBigNumber();
             const suggestedFinePart = unpackedComplaints.readBigNumber();
             const votes: number[] = [];
-            const votersListRaw = new TupleReader(
-                completeUnpackedComplaint.readLispList(),
-            );
-            while (votersListRaw.remaining > 0) {
-                votes.push(votersListRaw.readNumber());
+            for (const vote of completeUnpackedComplaint.readLispList()) {
+                if (vote.type !== "int") {
+                    throw Error("Not a number");
+                }
+                votes.push(Number(vote.value));
             }
             const vsetId = completeUnpackedComplaint.readBigNumber();
             const remainingWeight = completeUnpackedComplaint.readBigNumber();

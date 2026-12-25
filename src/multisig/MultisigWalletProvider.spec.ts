@@ -31,6 +31,16 @@ function activeClient(wallet: MultisigWallet) {
 }
 
 describe("MultisigWallet providers", () => {
+    it("maps public keys to owner IDs directly and through client.open", () => {
+        const wallet = new MultisigWallet(keys, 0, 123, 2);
+        const { client } = activeClient(wallet);
+        const opened = client.open(wallet);
+        const reversed = [keys[1], keys[0]];
+
+        expect(reversed.map(wallet.getOwnerIdByPubkey, wallet)).toEqual([1, 0]);
+        expect(reversed.map(opened.getOwnerIdByPubkey, opened)).toEqual([1, 0]);
+    });
+
     it("uses the supplied provider and sends identical bodies directly and through client.open", async () => {
         const wallet = new MultisigWallet(keys, 0, 123, 2);
         const { client, send } = activeClient(wallet);

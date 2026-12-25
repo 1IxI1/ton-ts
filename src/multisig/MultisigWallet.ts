@@ -232,7 +232,7 @@ export class MultisigWallet {
         publicKey: Buffer,
     ): number;
     public getOwnerIdByPubkey(...args: [Buffer] | [ContractProvider, Buffer]) {
-        const publicKey = args.length === 1 ? args[0] : args[1];
+        const publicKey = Buffer.isBuffer(args[0]) ? args[0] : args[1]!;
         for (const [key, value] of this.owners) {
             if (value.subarray(0, 32).equals(publicKey)) {
                 return key;

@@ -120,7 +120,7 @@ export function createWalletTransferV2(args: {
     // Create message
     let signingMessage = beginCell().storeUint(args.seqno, 32);
     signingMessage.storeUint(
-        args.timeout || Math.floor(Date.now() / 1e3) + 60,
+        args.timeout ?? Math.floor(Date.now() / 1e3) + 60,
         32,
     ); // Default timeout: 60 seconds
     for (let m of args.messages) {
@@ -155,7 +155,7 @@ export function createWalletTransferV3<
     // Create message to sign
     let signingMessage = beginCell().storeUint(args.walletId, 32);
     signingMessage.storeUint(
-        args.timeout || Math.floor(Date.now() / 1e3) + 60,
+        args.timeout ?? Math.floor(Date.now() / 1e3) + 60,
         32,
     ); // Default timeout: 60 seconds
     signingMessage.storeUint(args.seqno, 32);
@@ -176,7 +176,7 @@ export function createWalletTransferV4<
 >(args: T & { walletId: number; domain?: SignatureDomain }) {
     let signingMessage = beginCell().storeUint(args.walletId, 32);
     signingMessage.storeUint(
-        args.timeout || Math.floor(Date.now() / 1e3) + 60,
+        args.timeout ?? Math.floor(Date.now() / 1e3) + 60,
         32,
     ); // Default timeout: 60 seconds
     signingMessage.storeUint(args.seqno, 32);
@@ -219,7 +219,7 @@ export function createWalletTransferV5Beta<T extends WalletV5BetaSendArgs>(
         .store(args.walletId);
 
     signingMessage.storeUint(
-        args.timeout || Math.floor(Date.now() / 1e3) + 60,
+        args.timeout ?? Math.floor(Date.now() / 1e3) + 60,
         32,
     ); // Default timeout: 60 seconds
 
@@ -268,7 +268,7 @@ export function createWalletTransferV5R1<T extends WalletV5R1SendArgs>(
         .store(args.walletId);
 
     signingMessage.storeUint(
-        args.timeout || Math.floor(Date.now() / 1e3) + 60,
+        args.timeout ?? Math.floor(Date.now() / 1e3) + 60,
         32,
     ); // Default timeout: 60 seconds
 

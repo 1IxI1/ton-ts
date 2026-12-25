@@ -1,4 +1,5 @@
-import { BitReader, BitString, Builder, Slice } from "@ton/core";
+import { Builder, Slice } from "@ton/core";
+import { walletIdReader } from "../walletIdReader";
 
 export interface WalletIdV5Beta {
     readonly walletVersion: "v5";
@@ -22,17 +23,7 @@ const walletV5BetaVersionsSerialisation: Record<
 export function loadWalletIdV5Beta(
     value: bigint | Buffer | Slice,
 ): WalletIdV5Beta {
-    const bitReader = new BitReader(
-        new BitString(
-            typeof value === "bigint"
-                ? Buffer.from(value.toString(16), "hex")
-                : value instanceof Slice
-                  ? value.loadBuffer(10)
-                  : value,
-            0,
-            80,
-        ),
-    );
+    const bitReader = walletIdReader(value, 80);
     const networkGlobalId = bitReader.loadInt(32);
     const workchain = bitReader.loadInt(8);
     const walletVersionRaw = bitReader.loadUint(8);

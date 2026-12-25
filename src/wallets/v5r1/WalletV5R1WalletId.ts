@@ -1,4 +1,5 @@
-import { beginCell, BitReader, BitString, Builder, Slice } from "@ton/core";
+import { beginCell, Builder, Slice } from "@ton/core";
+import { walletIdReader } from "../walletIdReader";
 
 /**
  * schema:
@@ -69,19 +70,8 @@ export function loadWalletIdV5R1(
     value: bigint | Buffer | Slice,
     networkGlobalId: number,
 ): WalletIdV5R1 {
-    const val = new BitReader(
-        new BitString(
-            typeof value === "bigint"
-                ? Buffer.from(value.toString(16).padStart(8, "0"), "hex")
-                : value instanceof Slice
-                  ? value.loadBuffer(4)
-                  : value,
-            0,
-            32,
-        ),
-    ).loadInt(32);
-
-    const context = BigInt(val) ^ BigInt(networkGlobalId);
+    const val = walletIdReader(value, 32).loadIntBig(32);
+    const context = val ^ BigInt(networkGlobalId);
 
     const bitReader = beginCell().storeInt(context, 32).endCell().beginParse();
 

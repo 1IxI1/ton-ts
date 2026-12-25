@@ -499,8 +499,73 @@ export class HttpApi {
     }
 }
 
+// API v2 uses [type, value] pairs at the top level and typed Tonlib entries inside tuples.
+type LegacyStackEntry =
+    | ["num" | "tvm.Cell" | "tvm.Slice" | "tvm.Builder", string]
+    | ["tuple", TvmTuple];
+
+type TvmTuple = {
+    "@type": "tvm.tuple";
+    elements: TvmTupleEntry[];
+};
+
+type TvmTupleEntry =
+    | {
+          "@type": "tvm.stackEntryNumber";
+          number: { "@type": "tvm.numberDecimal"; number: string };
+      }
+    | {
+          "@type": "tvm.stackEntryCell";
+          cell: { "@type": "tvm.cell"; bytes: string };
+      }
+    | {
+          "@type": "tvm.stackEntrySlice";
+          slice: { "@type": "tvm.slice"; bytes: string };
+      }
+    | { "@type": "tvm.stackEntryTuple"; tuple: TvmTuple };
+
+function serializeTuple(items: TupleItem[]): TvmTuple {
+    return { "@type": "tvm.tuple", elements: items.map(serializeTupleEntry) };
+}
+
+function serializeTupleEntry(item: TupleItem): TvmTupleEntry {
+    switch (item.type) {
+        case "int":
+            return {
+                "@type": "tvm.stackEntryNumber",
+                number: {
+                    "@type": "tvm.numberDecimal",
+                    number: item.value.toString(),
+                },
+            };
+        case "cell":
+            return {
+                "@type": "tvm.stackEntryCell",
+                cell: {
+                    "@type": "tvm.cell",
+                    bytes: item.cell.toBoc().toString("base64"),
+                },
+            };
+        case "slice":
+            return {
+                "@type": "tvm.stackEntrySlice",
+                slice: {
+                    "@type": "tvm.slice",
+                    bytes: item.cell.toBoc().toString("base64"),
+                },
+            };
+        case "tuple":
+            return {
+                "@type": "tvm.stackEntryTuple",
+                tuple: serializeTuple(item.items),
+            };
+        default:
+            throw Error("Unsupported stack item type: " + item.type);
+    }
+}
+
 function serializeStack(src: TupleItem[]) {
-    let stack: any[] = [];
+    const stack: LegacyStackEntry[] = [];
     for (let s of src) {
         if (s.type === "int") {
             stack.push(["num", s.value.toString()]);
@@ -510,6 +575,8 @@ function serializeStack(src: TupleItem[]) {
             stack.push(["tvm.Slice", s.cell.toBoc().toString("base64")]);
         } else if (s.type === "builder") {
             stack.push(["tvm.Builder", s.cell.toBoc().toString("base64")]);
+        } else if (s.type === "tuple") {
+            stack.push(["tuple", serializeTuple(s.items)]);
         } else {
             throw Error("Unsupported stack item type: " + s.type);
         }

@@ -218,7 +218,7 @@ describe("MultisigOrder", () => {
         order.sign(1, secretKeys[1]);
         order.sign(2, secretKeys[2]);
         order.clearSignatures();
-        expect(order.signatures).toBeNull;
+        expect(order.signatures).toEqual({});
     });
 
     it("should clear messages", () => {
@@ -384,7 +384,20 @@ describe("MultisigOrder", () => {
         ).toThrow();
     });
 
-    it("should export to cell", () => {});
+    it("should export to cell", () => {
+        const payload = beginCell()
+            .storeUint(123, 32)
+            .storeUint(456n, 64)
+            .endCell();
+        const order = MultisigOrder.fromPayload(payload);
+        const expected = beginCell()
+            .storeUint(7, 8)
+            .storeBit(0)
+            .storeSlice(payload.asSlice())
+            .endCell();
+
+        expect(order.toCell(7).equals(expected)).toBe(true);
+    });
 
     it("should load from cell", () => {
         const order1Cell = Cell.fromBoc(
@@ -414,5 +427,8 @@ describe("MultisigOrder", () => {
         expect(Object.keys(order1.signatures)).toHaveLength(0);
         expect(Object.keys(order2.signatures)).toHaveLength(1);
         expect(Object.keys(order3.signatures)).toHaveLength(2);
+        expect(order1.toCell().equals(order1Cell)).toBe(true);
+        expect(order2.toCell().equals(order2Cell)).toBe(true);
+        expect(order3.toCell().equals(order3Cell)).toBe(true);
     });
 });

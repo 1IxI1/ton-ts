@@ -12,6 +12,7 @@ export class MultisigOrder {
         this.payload = payload;
     }
 
+    /** Reads an inner order exported by toCell() without the sender's ID. */
     public static fromCell(cell: Cell): MultisigOrder {
         let s = cell.beginParse();
         let signatures = s.loadMaybeRef()?.beginParse();
@@ -72,7 +73,12 @@ export class MultisigOrder {
         this.signatures = {};
     }
 
-    public toCell(ownerId: number): Cell {
+    /**
+     * Omit ownerId to exchange an order via fromCell(). Pass it to prepend the
+     * sender's 8-bit ID for the wallet. A nonempty signature list uses one of
+     * the four root references, leaving room for three messages.
+     */
+    public toCell(ownerId?: number): Cell {
         let b = beginCell().storeBit(0);
         for (const ownerId in this.signatures) {
             const signature = this.signatures[ownerId];
@@ -87,10 +93,19 @@ export class MultisigOrder {
                 );
         }
 
-        return beginCell()
-            .storeUint(ownerId, 8)
+        if (this.payload.refs.length > b.availableRefs) {
+            throw Error(
+                "orders with additional signatures allow at most 3 messages",
+            );
+        }
+
+        const order = beginCell();
+        if (ownerId !== undefined) {
+            order.storeUint(ownerId, 8);
+        }
+        return order
             .storeBuilder(b)
-            .storeBuilder(this.payload.asBuilder())
+            .storeSlice(this.payload.asSlice())
             .endCell();
     }
 }

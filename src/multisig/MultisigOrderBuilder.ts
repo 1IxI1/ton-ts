@@ -19,6 +19,7 @@ export class MultisigOrderBuilder {
         this.queryOffset = offset || 7200;
     }
 
+    /** An order can hold four messages, or three with additional signatures. */
     public addMessage(message: MessageRelaxed, mode: number) {
         if (this.messages.refs >= 4) {
             throw Error("only 4 refs are allowed");

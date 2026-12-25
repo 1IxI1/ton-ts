@@ -229,6 +229,7 @@ type RpcResponse<T> = {
 export class HttpApi {
     readonly endpoint: string;
     readonly cache: TonCache;
+    private balanceMethodRetryAt = 0;
 
     private readonly parameters: HttpApiResolvedParameters;
     private shardCache: TypedCache<number, z.TypeOf<typeof blockIdExt>[]>;
@@ -320,12 +321,20 @@ export class HttpApi {
         );
     }
 
-    getAddressBalance(address: Address) {
+    async getAddressBalance(address: Address) {
+        if (Date.now() < this.balanceMethodRetryAt) {
+            return (await this.getAddressInformation(address)).balance;
+        }
         return this.doCall(
             "getAddressBalance",
             { address: address.toString() },
             addressBalance,
-            async () => (await this.getAddressInformation(address)).balance,
+            async () => {
+                const { balance } = await this.getAddressInformation(address);
+                // Remember only the unavailable method, never the balance.
+                this.balanceMethodRetryAt = Date.now() + 60_000;
+                return balance;
+            },
         );
     }
 
@@ -516,7 +525,7 @@ export class HttpApi {
                 adapter: this.parameters.adapter,
                 ...(onMethodNotFound && {
                     validateStatus: (status: number) =>
-                        status === 200 || status === 404,
+                        status === 200 || status === 400 || status === 404,
                 }),
             },
         );
@@ -525,8 +534,8 @@ export class HttpApi {
             if (
                 onMethodNotFound &&
                 (res.status === 404 ||
-                    res.data.code === 404 ||
-                    (typeof res.data.error === "object" &&
+                    res.data?.code === 404 ||
+                    (typeof res.data?.error === "object" &&
                         res.data.error?.code === -32601))
             ) {
                 return onMethodNotFound();

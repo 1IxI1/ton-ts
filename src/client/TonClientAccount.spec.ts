@@ -69,12 +69,38 @@ describe("TonClient account state", () => {
         });
     });
 
+    it("keeps reading a custom snapshot with no frozen hash", async () => {
+        class SnapshotClient extends TonClient {
+            async getContractState() {
+                return {
+                    balance: 42n,
+                    state: "frozen" as const,
+                    extra_currencies: undefined,
+                    code: null,
+                    data: null,
+                    lastTransaction: null,
+                    blockId: account.block_id,
+                    timestampt: 1,
+                };
+            }
+        }
+        const client = new SnapshotClient({
+            endpoint: "https://example.invalid",
+            httpAdapter: async () => {
+                throw Error("Unexpected RPC");
+            },
+        });
+        expect(await client.getBalance(address)).toBe(42n);
+        expect((await client.provider(address).getState()).state).toEqual({
+            type: "frozen",
+            stateHash: Buffer.alloc(0),
+        });
+    });
+
     it.each([
-        undefined,
-        "",
         Buffer.alloc(31).toString("base64"),
         Buffer.alloc(33).toString("base64"),
-    ])("rejects a missing or invalid frozen hash: %s", async (frozen_hash) => {
+    ])("rejects an invalid frozen hash: %s", async (frozen_hash) => {
         const { client } = mockClient(
             success({ ...account, state: "frozen", frozen_hash }),
         );
@@ -168,16 +194,44 @@ describe("TonClient balance", () => {
             status: 200,
             data: '{"error":{"code":-32601,"message":"Method not found"}}',
         },
+        {
+            status: 400,
+            data: '{"error":{"code":-32601,"message":"Method not found"}}',
+        },
     ])("falls back when the gateway lacks getAddressBalance ($status)", async (failure) => {
         const { client, requests } = mockClient(
             failure,
             success({ ...account, balance: 0 }),
+            success({ ...account, balance: 1 }),
+            success({ ...account, balance: 2 }),
+            success("3"),
         );
-        expect(await client.getBalance(address)).toBe(0n);
+        jest.useFakeTimers();
+        try {
+            expect(await client.getBalance(address)).toBe(0n);
+            expect(await client.getBalance(address)).toBe(1n);
+            expect(await client.getBalance(address)).toBe(2n);
+            jest.advanceTimersByTime(60_000);
+            expect(await client.getBalance(address)).toBe(3n);
+        } finally {
+            jest.useRealTimers();
+        }
         expect(requests.map((r) => r.method)).toEqual([
             "getAddressBalance",
             "getAddressInformation",
+            "getAddressInformation",
+            "getAddressInformation",
+            "getAddressBalance",
         ]);
+    });
+
+    it("does not retry invalid arguments", async () => {
+        const { client, requests } = mockClient({
+            status: 400,
+            data: '{"error":{"code":-32602}}',
+        });
+        await expect(client.getBalance(address)).rejects.toThrow("-32602");
+        expect(requests).toHaveLength(1);
     });
 
     it("does not retry a rate-limited balance request", async () => {

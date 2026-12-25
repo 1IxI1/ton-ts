@@ -75,6 +75,10 @@ export class TonClient {
      * @returns balance
      */
     async getBalance(address: Address) {
+        // A custom state source may represent a historical or offline snapshot.
+        if (this.getContractState !== TonClient.prototype.getContractState) {
+            return (await this.getContractState(address)).balance;
+        }
         return BigInt(await this.api.getAddressBalance(address));
     }
 
@@ -531,7 +535,8 @@ function createProvider(
                     hash,
                     hash.length === 64 ? "hex" : "base64",
                 );
-                if (stateHash.length !== 32) {
+                // Older providers omit the hash and historically returned an empty buffer.
+                if (hash && stateHash.length !== 32) {
                     throw Error("Invalid frozen_hash: expected 32 bytes");
                 }
                 storage = {

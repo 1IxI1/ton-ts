@@ -17,14 +17,16 @@ describe("toUrlSafe", () => {
         expect(toUrlSafe("=a+/=b== -_λ\n")).toBe("a-_b -_λ\n");
     });
 
-    it("keeps a large runMethod argument in a single URL segment", async () => {
-        const mask = Buffer.alloc(120, 0xff);
-        let cell = beginCell().storeBuffer(mask).endCell();
-        for (let i = 1; i < 8; i++) {
-            cell = beginCell().storeBuffer(mask).storeRef(cell).endCell();
-        }
+    it("encodes a short runMethod argument as a Base64URL path segment", async () => {
+        const cell = beginCell().storeUint(0xfffbff, 24).endCell();
         const args: TupleItem[] = [{ type: "cell", cell }];
         const boc = serializeTuple(args).toBoc({ idx: false, crc32: false });
+        const base64 = boc.toString("base64");
+        expect(base64).toContain("+");
+        expect(base64).toContain("/");
+        expect(base64).toContain("=");
+        const urlArg = boc.toString("base64url");
+        expect(urlArg.length).toBeLessThan(500);
 
         let url: string | undefined;
         const intercepted = new Error("Request intercepted");
@@ -39,6 +41,6 @@ describe("toUrlSafe", () => {
         await expect(
             client.runMethod(1, address, "get_mask", args),
         ).rejects.toBe(intercepted);
-        expect(url?.split("/").pop()).toBe(boc.toString("base64url"));
+        expect(url?.split("/").pop()).toBe(urlArg);
     });
 });

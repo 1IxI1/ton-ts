@@ -180,11 +180,11 @@ export class TonClient {
     }
 
     /**
-     * Get transaction by it's id
+     * Get a transaction by its ID
      * @param address address
      * @param lt logical time
-     * @param hash transaction hash
-     * @returns transaction or null if not exist
+     * @param hash 32-byte transaction hash in hex, Base64 or Base64URL
+     * @returns transaction or null if no ID matches
      */
     async getTransaction(address: Address, lt: string, hash: string) {
         let res = await this.api.getTransaction(address, lt, hash);
@@ -198,10 +198,10 @@ export class TonClient {
     }
 
     /**
-     * Locate outcoming transaction of destination address by incoming message
+     * Locate the transaction on the destination account that received the message
      * @param source message source address
      * @param destination message destination address
-     * @param created_lt message's created lt
+     * @param created_lt logical time when the message was created
      * @returns transaction
      */
     async tryLocateResultTx(
@@ -218,10 +218,10 @@ export class TonClient {
     }
 
     /**
-     * Locate incoming transaction of source address by outcoming message
+     * Locate the transaction on the source account that sent the message
      * @param source message source address
      * @param destination message destination address
-     * @param created_lt message's created lt
+     * @param created_lt logical time when the message was created
      * @returns transaction
      */
     async tryLocateSourceTx(

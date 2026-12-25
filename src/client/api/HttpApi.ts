@@ -319,7 +319,7 @@ export class HttpApi {
         // Convert hash
         let hash: string | undefined = undefined;
         if (opts.hash) {
-            hash = Buffer.from(opts.hash, "base64").toString("hex");
+            hash = requireTransactionHash(opts.hash);
         }
 
         // Adjust limit
@@ -368,14 +368,17 @@ export class HttpApi {
     }
 
     async getTransaction(address: Address, lt: string, hash: string) {
-        let convHash = Buffer.from(hash, "base64").toString("hex");
+        const convHash = requireTransactionHash(hash);
         let res = await this.doCall(
             "getTransactions",
             { address: address.toString(), lt, hash: convHash, limit: 1 },
             getTransactions,
         );
         let ex = res.find(
-            (v) => v.transaction_id.lt === lt && v.transaction_id.hash === hash,
+            ({ transaction_id: id }) =>
+                id.lt === lt &&
+                (id.hash === hash ||
+                    normalizeTransactionHash(id.hash) === convHash),
         );
         if (ex) {
             return ex;
@@ -497,6 +500,27 @@ export class HttpApi {
             );
         }
     }
+}
+
+function normalizeTransactionHash(hash: string) {
+    if (/^[0-9a-f]{64}$/i.test(hash)) {
+        return hash.toLowerCase();
+    }
+    // A 32-byte hash has 43 Base64 or Base64URL digits and optional padding.
+    if (/^[A-Za-z0-9+/_-]{43}=?$/.test(hash)) {
+        return Buffer.from(hash, "base64").toString("hex");
+    }
+    return null;
+}
+
+function requireTransactionHash(hash: string) {
+    const hex = normalizeTransactionHash(hash);
+    if (hex === null) {
+        throw Error(
+            "Invalid transaction hash: expected 32 bytes in hex, Base64 or Base64URL",
+        );
+    }
+    return hex;
 }
 
 function serializeStack(src: TupleItem[]) {

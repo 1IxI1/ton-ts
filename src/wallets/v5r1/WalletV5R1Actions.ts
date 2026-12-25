@@ -103,23 +103,27 @@ export function storeOutListExtendedV5R1(
 
         if (extendedActions.length === 0) {
             builder.storeUint(0, 1);
-        } else {
-            const [first, ...rest] = extendedActions;
-            builder.storeUint(1, 1).store(storeOutActionExtendedV5R1(first));
-            if (rest.length > 0) {
-                builder.storeRef(packExtendedActionsRec(rest));
+            return;
+        }
+
+        // The first action is inline. Build the continuation cells from the end.
+        builder
+            .storeUint(1, 1)
+            .store(storeOutActionExtendedV5R1(extendedActions[0]));
+        let tail: Cell | null = null;
+        for (let i = extendedActions.length - 1; i > 0; i--) {
+            const node = beginCell().store(
+                storeOutActionExtendedV5R1(extendedActions[i]),
+            );
+            if (tail) {
+                node.storeRef(tail);
             }
+            tail = node.endCell();
+        }
+        if (tail) {
+            builder.storeRef(tail);
         }
     };
-}
-
-function packExtendedActionsRec(extendedActions: OutActionExtended[]): Cell {
-    const [first, ...rest] = extendedActions;
-    let builder = beginCell().store(storeOutActionExtendedV5R1(first));
-    if (rest.length > 0) {
-        builder = builder.storeRef(packExtendedActionsRec(rest));
-    }
-    return builder.endCell();
 }
 
 export function loadOutListExtendedV5R1(
@@ -138,15 +142,14 @@ export function loadOutListExtendedV5R1(
         actions.push(...(loadedActions as OutActionSendMsg[]));
     }
 
-    if (slice.loadBoolean()) {
-        const action = loadOutActionExtendedV5R1(slice);
-        actions.push(action);
+    if (!slice.loadBoolean()) {
+        return actions;
     }
 
+    actions.push(loadOutActionExtendedV5R1(slice));
     while (slice.remainingRefs > 0) {
         slice = slice.loadRef().beginParse();
-        const action = loadOutActionExtendedV5R1(slice);
-        actions.push(action);
+        actions.push(loadOutActionExtendedV5R1(slice));
     }
 
     return actions;

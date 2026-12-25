@@ -160,6 +160,7 @@ export class TonClient4 {
 
     /**
      * Get account lite info (without code and data)
+     * An active account has a null hash for each absent code or data cell.
      * @param seqno block sequence number
      * @param address account address
      * @returns account lite info
@@ -447,17 +448,23 @@ function createProvider(
     address: Address,
     init: StateInit | null,
 ): ContractProvider {
+    let pendingAccount: ReturnType<typeof client.getAccount> | undefined;
+
     return {
         async getState(): Promise<ContractState> {
-            // Resolve block
-            let sq = block;
-            if (sq === null) {
-                let res = await client.getLastBlock();
-                sq = res.last.seqno;
+            let state: z.infer<typeof accountCodec>;
+            if (block === null) {
+                const { last } = await client.getLastBlock();
+                state = await client.getAccount(last.seqno, address);
+            } else {
+                // Share the pending read, then build each caller's buffers and map separately.
+                pendingAccount ??= client
+                    .getAccount(block, address)
+                    .finally(() => {
+                        pendingAccount = undefined;
+                    });
+                state = await pendingAccount;
             }
-
-            // Load state
-            let state = await client.getAccount(sq, address);
 
             // Convert state
             let last = state.account.last
@@ -506,13 +513,10 @@ function createProvider(
             }
 
             let ecMap: ExtraCurrency | null = null;
-
-            if (state.account.balance.currencies) {
-                ecMap = {};
-                let currencies = state.account.balance.currencies;
-                for (let [k, v] of Object.entries(currencies)) {
-                    ecMap[Number(k)] = BigInt(v);
-                }
+            const currencies = state.account.balance.currencies;
+            for (const [k, v] of Object.entries(currencies)) {
+                ecMap ??= {};
+                ecMap[Number(k)] = BigInt(v);
             }
 
             return {
@@ -771,8 +775,8 @@ const accountLiteCodec = z.object({
             z.object({ type: z.literal("uninit") }),
             z.object({
                 type: z.literal("active"),
-                codeHash: z.string(),
-                dataHash: z.string(),
+                codeHash: z.union([z.string(), z.null()]),
+                dataHash: z.union([z.string(), z.null()]),
             }),
             z.object({ type: z.literal("frozen"), stateHash: z.string() }),
         ]),

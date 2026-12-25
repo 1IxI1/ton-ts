@@ -20,6 +20,16 @@ const MULTISIG_CODE = Cell.fromBase64(
     "te6ccgECKwEABBgAART/APSkE/S88sgLAQIBIAIDAgFIBAUE2vIgxwCOgzDbPOCDCNcYIPkBAdMH2zwiwAAToVNxePQOb6Hyn9s8VBq6+RDyoAb0BCD5AQHTH1EYuvKq0z9wUwHwCgHCCAGDCryx8mhTFYBA9A5voSCYDqQgwgryZw7f+COqH1NAufJhVCOjU04gIyEiAgLMBgcCASAMDQIBIAgJAgFmCgsAA9GEAiPymAvHoHN9CYbZ5S7Z4BPHohwhJQAtAKkItdJEqCTItdKlwLUAdAT8ArobBKAATwhbpEx4CBukTDgAdAg10rDAJrUAvALyFjPFszJ4HHXI8gBzxb0AMmACASAODwIBIBQVARW77ZbVA0cFUg2zyCoCAUgQEQIBIBITAXOxHXQgwjXGCD5AQHTB4IB1MTtQ9hTIHj0Dm+h8p/XC/9eMfkQ8qCuAfQEIW6TW3Ey4PkBWNs8AaQBgJwA9rtqA6ADoAPoCAXoCEfyAgPyA3XlP+AXkegAA54tkwAAXrhlXP8EA1WZ2oexAAgEgFhcCASAYGQFRtyVbZ4YmRmpGEAgegc30McJNhFpAADMaYeYuAFrgJhwLb+4cC3d0bhAjAYm1WZtnhqvgb+2xxsoicAgej430pBHEoFpAADHDhBACGuQkuuBk9kUWE5kAOeLKhACQCB6IYFImHFImHFImXEA2YlzNijAjAgEgGhsAF7UGtc4QQDVZnah7EAIBIBwdAgOZOB4fARGsGm2eL4G2CUAjABWt+UEAzJV2oewYQAENqTbPBVfBYCMAFa3f3CCAarM7UPYgAiDbPALyZfgAUENxQxPbPO1UIyoACtP/0wcwBKDbPC+uUyCw8mISsQKkJbNTHLmwJYEA4aojoCi8sPJpggGGoPgBBZcCERACPj4wjo0REB/bPEDXePRDEL0F4lQWW1Rz51YQU9zbPFRxClR6vCQlKCYAIO1E0NMf0wfTB9M/9AT0BNEAXgGOGjDSAAHyo9MH0wdQA9cBIPkBBfkBFbrypFAD4GwhIddKqgIi10m68qtwVCATAAwByMv/ywcE1ts87VT4D3AlblOJvrGYEG4QLVDHXwePGzBUJANQTds8UFWgRlAQSRA6SwlTuds8UFQWf+L4AAeDJaGOLCaAQPSWb6UglDBTA7neII4WODk5CNIAAZfTBzAW8AcFkTDifwgHBZJsMeKz5jAGKicoKQBgcI4pA9CDCNcY0wf0BDBTFnj0Dm+h8qXXC/9URUT5EPKmrlIgsVIDvRShI27mbCIyAH5SML6OIF8D+ACTItdKmALTB9QC+wAC6DJwyMoAQBSAQPRDAvAHjhdxyMsAFMsHEssHWM8BWM8WQBOAQPRDAeIBII6KEEUQNEMA2zztVJJfBuIqABzIyx/LB8sHyz/0APQAyQ==",
 );
 
+type OrderArgs<T extends unknown[]> =
+    | [MultisigOrder, ...T, ContractProvider?]
+    | [ContractProvider, MultisigOrder, ...T];
+
+function hasProviderFirst<T extends unknown[]>(
+    args: OrderArgs<T>,
+): args is [ContractProvider, MultisigOrder, ...T] {
+    return "external" in args[0];
+}
+
 export class MultisigWallet {
     public owners: Dictionary<number, Buffer>;
     public workchain: number;
@@ -84,10 +94,7 @@ export class MultisigWallet {
             if (!opts.client) {
                 throw Error("Either provider or client must be specified");
             }
-            provider = opts.client.provider(address, {
-                code: null,
-                data: null,
-            });
+            provider = opts.client.provider(address);
         }
 
         const contractState = (await provider.getState()).state;
@@ -104,17 +111,22 @@ export class MultisigWallet {
             Dictionary.Keys.Uint(8),
             Dictionary.Values.Buffer(33),
         );
-        let publicKeys: Buffer[] = [];
-        for (const [key, value] of owners) {
-            const publicKey = value.subarray(0, 32);
-            publicKeys.push(publicKey);
-        }
-
-        return new MultisigWallet(publicKeys, address.workChain, walletId, k, {
-            address,
-            provider,
-            client: opts.client,
-        });
+        const publicKeys = owners
+            .values()
+            .map((owner) => owner.subarray(0, 32));
+        const wallet = new MultisigWallet(
+            publicKeys,
+            address.workChain,
+            walletId,
+            k,
+            {
+                address,
+                provider,
+            },
+        );
+        // Keep zero counters in StateInit and the live owner records on the wallet.
+        wallet.owners = owners;
+        return wallet;
     }
 
     public async deployExternal(provider?: ContractProvider) {
@@ -140,11 +152,21 @@ export class MultisigWallet {
         });
     }
 
-    public async sendOrder(
+    // OpenedContract infers arguments from the last overload and injects the provider first.
+    public sendOrder(
         order: MultisigOrder,
         secretKey: Buffer,
         provider?: ContractProvider,
-    ) {
+    ): Promise<void>;
+    public sendOrder(
+        provider: ContractProvider,
+        order: MultisigOrder,
+        secretKey: Buffer,
+    ): Promise<void>;
+    public async sendOrder(...args: OrderArgs<[Buffer]>) {
+        let [order, secretKey, provider] = hasProviderFirst(args)
+            ? [args[1], args[2], args[0]]
+            : args;
         if (!provider && !this.provider) {
             throw Error(
                 "you must specify provider if there is no such property in MultisigWallet instance",
@@ -167,12 +189,24 @@ export class MultisigWallet {
         await provider.external(cell);
     }
 
-    public async sendOrderWithoutSecretKey(
+    public sendOrderWithoutSecretKey(
         order: MultisigOrder,
         signature: Buffer,
         ownerId: number,
         provider?: ContractProvider,
+    ): Promise<void>;
+    public sendOrderWithoutSecretKey(
+        provider: ContractProvider,
+        order: MultisigOrder,
+        signature: Buffer,
+        ownerId: number,
+    ): Promise<void>;
+    public async sendOrderWithoutSecretKey(
+        ...args: OrderArgs<[Buffer, number]>
     ) {
+        let [order, signature, ownerId, provider] = hasProviderFirst(args)
+            ? [args[1], args[2], args[3], args[0]]
+            : args;
         if (!provider && !this.provider) {
             throw Error(
                 "you must specify provider if there is no such property in MultisigWallet instance",
@@ -192,7 +226,13 @@ export class MultisigWallet {
         await provider.external(cell);
     }
 
-    public getOwnerIdByPubkey(publicKey: Buffer) {
+    public getOwnerIdByPubkey(publicKey: Buffer): number;
+    public getOwnerIdByPubkey(
+        provider: ContractProvider,
+        publicKey: Buffer,
+    ): number;
+    public getOwnerIdByPubkey(...args: [Buffer] | [ContractProvider, Buffer]) {
+        const publicKey = args.length === 1 ? args[0] : args[1];
         for (const [key, value] of this.owners) {
             if (value.subarray(0, 32).equals(publicKey)) {
                 return key;

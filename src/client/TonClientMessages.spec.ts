@@ -92,6 +92,29 @@ describe("TonClient message fees", () => {
 describe("TonClient StateInit selection", () => {
     const sendBoc = { "@type": "ok" };
 
+    it("resolves deployment using the client's state provider", async () => {
+        const { client, calls } = mockClient({});
+        const lookup = jest
+            .spyOn(client, "getContractState")
+            .mockResolvedValue({
+                state: "active",
+                code: init.code.toBoc(),
+                data: init.data.toBoc(),
+                balance: 1n,
+                extra_currencies: undefined,
+                lastTransaction: null,
+                blockId: { workchain: 0, shard: "0", seqno: 1 },
+                timestampt: 1,
+            });
+        const send = jest.fn(async () => {});
+        await client.provider(address, init).internal({ send }, { value: 1n });
+        expect(lookup).toHaveBeenCalledWith(address);
+        expect(send).toHaveBeenCalledWith(
+            expect.objectContaining({ init: null }),
+        );
+        expect(calls).toEqual([]);
+    });
+
     it.each([
         { address },
         { address, init: null },

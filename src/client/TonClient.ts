@@ -345,9 +345,7 @@ export class TonClient {
      * @returns true if contract is in active state
      */
     async isContractDeployed(address: Address) {
-        return (
-            (await this.api.getAddressInformation(address)).state === "active"
-        );
+        return (await this.getContractState(address)).state === "active";
     }
 
     /**

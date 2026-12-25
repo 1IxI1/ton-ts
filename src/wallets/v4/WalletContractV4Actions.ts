@@ -24,6 +24,8 @@ export interface OutActionSendMsg {
     type: "sendMsg";
     messages: MessageRelaxed[];
     sendMode?: Maybe<SendMode>;
+    /** One mode per message, in order. Use instead of sendMode for mixed modes. */
+    sendModes?: SendMode[];
 }
 
 export interface OutActionAddAndDeployPlugin {
@@ -64,13 +66,26 @@ export type WalletV4SendArgs =
 export function storeExtendedAction(action: OutActionWalletV4) {
     return (builder: Builder) => {
         switch (action.type) {
-            case "sendMsg":
+            case "sendMsg": {
+                const { messages, sendMode, sendModes } = action;
+                if (sendModes && sendMode != null) {
+                    throw new Error("Specify either sendMode or sendModes");
+                }
+                if (sendModes && sendModes.length !== messages.length) {
+                    throw new Error(
+                        "sendModes must have one entry per message",
+                    );
+                }
                 builder.storeUint(0, 8);
-                for (let m of action.messages) {
-                    builder.storeUint(action.sendMode ?? SendMode.NONE, 8);
-                    builder.storeRef(beginCell().store(storeMessageRelaxed(m)));
+                const mode = sendMode ?? SendMode.NONE;
+                for (let i = 0; i < messages.length; i++) {
+                    builder.storeUint(sendModes ? sendModes[i] : mode, 8);
+                    builder.storeRef(
+                        beginCell().store(storeMessageRelaxed(messages[i])),
+                    );
                 }
                 break;
+            }
             case "addAndDeployPlugin":
                 builder.storeUint(1, 8);
                 builder.storeInt(action.workchain, 8);
@@ -105,7 +120,8 @@ export function loadExtendedAction(slice: Slice): OutActionWalletV4 {
     switch (actionType) {
         case 0: {
             const messages: MessageRelaxed[] = [];
-            let sendModeValue: SendMode | undefined = undefined;
+            let sendMode: SendMode | undefined;
+            let sendModes: SendMode[] | undefined;
 
             while (slice.remainingRefs > 0) {
                 if (slice.remainingBits < 8) {
@@ -114,26 +130,21 @@ export function loadExtendedAction(slice: Slice): OutActionWalletV4 {
                     );
                 }
 
-                const mode = slice.loadUint(8) as SendMode;
-                const messageCell = slice.loadRef();
-                const message = loadMessageRelaxed(messageCell.beginParse());
-
-                if (sendModeValue === undefined) {
-                    sendModeValue = mode;
-                } else if (sendModeValue !== mode) {
-                    throw new Error(
-                        "Invalid sendMsg action: mixed send modes are not supported",
+                const mode = slice.loadUint(8);
+                sendMode ??= mode;
+                if (mode !== sendMode && !sendModes) {
+                    // All preceding messages shared the first mode.
+                    sendModes = new Array<SendMode>(messages.length).fill(
+                        sendMode,
                     );
                 }
-
-                messages.push(message);
+                sendModes?.push(mode);
+                messages.push(loadMessageRelaxed(slice.loadRef().beginParse()));
             }
 
-            return {
-                type: "sendMsg",
-                messages,
-                sendMode: sendModeValue,
-            };
+            return sendModes
+                ? { type: "sendMsg", messages, sendModes }
+                : { type: "sendMsg", messages, sendMode };
         }
 
         case 1: {

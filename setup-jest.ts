@@ -1,11 +1,16 @@
 import { isAxiosError } from "axios";
 
 const wrapFlat =
-    (original: FlatClbk): FlatClbk =>
-    (...args) => {
+    (original: jest.It) =>
+    (...args: Parameters<jest.It>) => {
         const clbk = args[1];
-        args[1] = (...args) => {
-            const res = clbk(args);
+        // Jest uses the callback's arity to decide whether to pass done.
+        if (typeof clbk !== "function" || clbk.length > 0) {
+            return original(...args);
+        }
+
+        args[1] = function (this: unknown, ...args: unknown[]) {
+            const res = Reflect.apply(clbk, this, args);
             if (res instanceof Promise) {
                 return res.catch((err) => {
                     // axios errors contains node (request + response)
@@ -26,47 +31,24 @@ const wrapFlat =
     };
 
 const recursiveKeys = ["only", "failing", "skip", "concurrent"] as const;
-const recusiveKeyError = () => {
-    throw new Error("TODO: support recursive keys");
-};
-const defineRecursiveError = (value: TestFn) => {
-    for (const key of recursiveKeys) {
-        Object.defineProperty(value, key, {
-            get: recusiveKeyError,
-        });
+const wrapped = new WeakMap<jest.It, jest.It>();
+const wrap = (original: jest.It): jest.It => {
+    // Jest shares functions between aliases such as test.skip and test.concurrent.skip.
+    const existing = wrapped.get(original);
+    if (existing) {
+        return existing;
     }
-};
 
-type FlatClbk = {
-    (
-        name: unknown,
-        clbk: (...args: unknown[]) => unknown,
-        ...args: unknown[]
-    ): unknown;
-};
-
-type TestFn = FlatClbk & {
-    skip: TestFn;
-    only: TestFn;
-    failing: TestFn;
-    concurrent: TestFn;
-};
-
-const wrap = (original: TestFn): TestFn => {
-    const modified = wrapFlat(original) as TestFn;
-    Object.assign(modified, original);
+    const modified = Object.assign(wrapFlat(original), original);
+    wrapped.set(original, modified);
 
     for (const key of recursiveKeys) {
-        if (key in modified) {
-            const next = wrapFlat(modified[key]) as TestFn;
-            Object.assign(next, modified);
-            defineRecursiveError(next);
-
-            modified[key] = next;
+        if (key in original) {
+            modified[key] = wrap(original[key]);
         }
     }
 
     return modified;
 };
-(globalThis.test as TestFn) = wrap(test as TestFn);
-(globalThis.it as TestFn) = wrap(it as TestFn);
+globalThis.test = wrap(test);
+globalThis.it = wrap(it);

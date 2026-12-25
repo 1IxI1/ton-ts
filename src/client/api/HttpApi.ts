@@ -22,13 +22,23 @@ const blockIdExt = z.object({
     file_hash: z.string(),
 });
 
+const addressBalance = z.union([
+    z.string().regex(/^-?\d+$/, "Expected a decimal balance"),
+    z
+        .number()
+        .refine(
+            Number.isSafeInteger,
+            "Unsafe numeric balance; use a decimal string",
+        ),
+]);
+
 const addressInformation = z.object({
-    balance: z.union([z.number(), z.string()]),
+    balance: addressBalance,
     extra_currencies: z.optional(
         z.array(
             z.object({
                 "@type": z.literal("extraCurrency"),
-                id: z.number(),
+                id: z.number().int().min(-0x80000000).max(0xffffffff),
                 amount: z.string(),
             }),
         ),
@@ -40,6 +50,7 @@ const addressInformation = z.object({
     ]),
     data: z.string(),
     code: z.string(),
+    frozen_hash: z.string().optional(),
     last_transaction_id: z.object({
         "@type": z.literal("internal.transactionId"),
         lt: z.string(),
@@ -208,6 +219,13 @@ interface HttpApiResolvedParameters extends HttpApiParameters {
     timeout: number;
 }
 
+type RpcResponse<T> = {
+    ok: boolean;
+    result: T;
+    code?: number;
+    error?: string | { code: number };
+};
+
 export class HttpApi {
     readonly endpoint: string;
     readonly cache: TonCache;
@@ -299,6 +317,15 @@ export class HttpApi {
             "getAddressInformation",
             { address: address.toString() },
             addressInformation,
+        );
+    }
+
+    getAddressBalance(address: Address) {
+        return this.doCall(
+            "getAddressBalance",
+            { address: address.toString() },
+            addressBalance,
+            async () => (await this.getAddressInformation(address)).balance,
         );
     }
 
@@ -462,7 +489,12 @@ export class HttpApi {
         );
     }
 
-    private async doCall<T>(method: string, body: any, codec: z.ZodType<T>) {
+    private async doCall<T>(
+        method: string,
+        body: any,
+        codec: z.ZodType<T>,
+        onMethodNotFound?: () => Promise<T>,
+    ) {
         let headers: Record<string, any> = {
             "Content-Type": "application/json",
             "X-Ton-Client-Version": version,
@@ -470,7 +502,7 @@ export class HttpApi {
         if (this.parameters.apiKey) {
             headers["X-API-Key"] = this.parameters.apiKey;
         }
-        let res = await axios.post<{ ok: boolean; result: T }>(
+        let res = await axios.post<RpcResponse<T>>(
             this.endpoint,
             JSON.stringify({
                 id: "1",
@@ -482,9 +514,23 @@ export class HttpApi {
                 headers,
                 timeout: this.parameters.timeout,
                 adapter: this.parameters.adapter,
+                ...(onMethodNotFound && {
+                    validateStatus: (status: number) =>
+                        status === 200 || status === 404,
+                }),
             },
         );
         if (res.status !== 200 || !res.data.ok) {
+            // Toncenter uses HTTP 404; JSON-RPC gateways may return -32601.
+            if (
+                onMethodNotFound &&
+                (res.status === 404 ||
+                    res.data.code === 404 ||
+                    (typeof res.data.error === "object" &&
+                        res.data.error?.code === -32601))
+            ) {
+                return onMethodNotFound();
+            }
             throw Error("Received error: " + JSON.stringify(res.data));
         }
         let decoded = codec.safeParse(res.data.result);
@@ -493,7 +539,8 @@ export class HttpApi {
         } else {
             throw Error(
                 "Malformed response: " +
-                    decoded.error.format()._errors.join(", "),
+                    (decoded.error.format()._errors.join(", ") ||
+                        decoded.error.issues[0].message),
             );
         }
     }

@@ -75,7 +75,7 @@ export class TonClient {
      * @returns balance
      */
     async getBalance(address: Address) {
-        return (await this.getContractState(address)).balance;
+        return BigInt(await this.api.getAddressBalance(address));
     }
 
     /**
@@ -370,6 +370,7 @@ export class TonClient {
         return {
             balance,
             extra_currencies: info.extra_currencies,
+            ...(info.frozen_hash && { frozen_hash: info.frozen_hash }),
             state,
             code: info.code !== "" ? Buffer.from(info.code, "base64") : null,
             data: info.data !== "" ? Buffer.from(info.data, "base64") : null,
@@ -525,9 +526,17 @@ function createProvider(
                     type: "uninit",
                 };
             } else if (state.state === "frozen") {
+                const hash = state.frozen_hash ?? "";
+                const stateHash = Buffer.from(
+                    hash,
+                    hash.length === 64 ? "hex" : "base64",
+                );
+                if (stateHash.length !== 32) {
+                    throw Error("Invalid frozen_hash: expected 32 bytes");
+                }
                 storage = {
                     type: "frozen",
-                    stateHash: Buffer.alloc(0),
+                    stateHash,
                 };
             } else {
                 throw Error("Unsupported state");
@@ -536,7 +545,8 @@ function createProvider(
             if (state.extra_currencies && state.extra_currencies.length > 0) {
                 ecMap = {};
                 for (let ec of state.extra_currencies) {
-                    ecMap[ec.id] = BigInt(ec.amount);
+                    // TonLib reports int32 IDs; @ton/core uses uint32 dictionary keys.
+                    ecMap[ec.id >>> 0] = BigInt(ec.amount);
                 }
             }
 

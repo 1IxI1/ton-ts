@@ -222,9 +222,12 @@ export class TonClient4 {
      * @param address address
      * @param lt last transaction lt
      * @param hash last transaction hash
-     * @returns unparsed transactions
+     * @returns unparsed transactions, or an empty array if lt is zero
      */
     async getAccountTransactions(address: Address, lt: bigint, hash: Buffer) {
+        if (lt === 0n) {
+            return [];
+        }
         let res = await this.#axios.get(
             this.#endpoint +
                 "/account/" +
@@ -240,6 +243,9 @@ export class TonClient4 {
             throw Error("Mailformed response");
         }
         let data = transactions.data;
+        if (data.blocks.length === 0 && data.boc === "") {
+            return [];
+        }
         let tx: {
             block: {
                 workchain: number;
@@ -261,19 +267,28 @@ export class TonClient4 {
     }
 
     /**
-     * Load parsed account transactions
+     * Load parsed account transactions.
+     *
+     * The v4 API returns `hash` in base64 and `prevTransaction.hash` in hex
+     * without leading zeros. If the last transaction's `prevTransaction.lt`
+     * is not `"0"`, use `BigInt(prevTransaction.lt)` and
+     * `Buffer.from(prevTransaction.hash.padStart(64, "0"), "hex")` for the next page.
+     *
      * @param address address
      * @param lt last transaction lt
      * @param hash last transaction hash
      * @param count number of transactions to load
-     * @returns parsed transactions
+     * @returns parsed transactions, or an empty page if lt or count is zero
      */
     async getAccountTransactionsParsed(
         address: Address,
         lt: bigint,
         hash: Buffer,
         count: number = 20,
-    ) {
+    ): Promise<ParsedTransactions> {
+        if (lt === 0n || count === 0) {
+            return { blocks: [], transactions: [] };
+        }
         let res = await this.#axios.get(
             this.#endpoint +
                 "/account/" +
@@ -296,7 +311,7 @@ export class TonClient4 {
             throw Error("Mailformed response");
         }
 
-        return parsedTransactionsRes.data as ParsedTransactions;
+        return parsedTransactionsRes.data;
     }
 
     /**
@@ -855,7 +870,7 @@ const parsedAddressExternalCodec = z.object({
     data: z.string(),
 });
 
-const parsedMessageInfoCodec = z.union([
+const parsedMessageInfoCodec = z.discriminatedUnion("type", [
     z.object({
         type: z.literal("internal"),
         value: z.string(),
@@ -872,59 +887,59 @@ const parsedMessageInfoCodec = z.union([
     z.object({
         type: z.literal("external-in"),
         dest: z.string(),
-        src: z.union([parsedAddressExternalCodec, z.null()]),
+        src: parsedAddressExternalCodec.nullable(),
         importFee: z.string(),
     }),
     z.object({
         type: z.literal("external-out"),
-        dest: z.union([parsedAddressExternalCodec, z.null()]),
+        dest: parsedAddressExternalCodec.nullable(),
     }),
 ]);
 
 const parsedStateInitCodec = z.object({
-    splitDepth: z.union([z.number(), z.null()]),
-    code: z.union([z.string(), z.null()]),
-    data: z.union([z.string(), z.null()]),
-    special: z.union([
-        z.object({ tick: z.boolean(), tock: z.boolean() }),
-        z.null(),
-    ]),
+    splitDepth: z.number().nullable().default(null),
+    code: z.string().nullable(),
+    data: z.string().nullable(),
+    special: z
+        .object({ tick: z.boolean(), tock: z.boolean() })
+        .nullable()
+        .default(null),
 });
 
 const parsedMessageCodec = z.object({
     body: z.string(),
     info: parsedMessageInfoCodec,
-    init: z.union([parsedStateInitCodec, z.null()]),
+    init: parsedStateInitCodec.nullable(),
 });
 
-const accountStatusCodec = z.union([
-    z.literal("uninitialized"),
-    z.literal("frozen"),
-    z.literal("active"),
-    z.literal("non-existing"),
+const accountStatusCodec = z.enum([
+    "uninitialized",
+    "frozen",
+    "active",
+    "non-existing",
 ]);
 
-const txBodyCodec = z.union([
+const txBodyCodec = z.discriminatedUnion("type", [
     z.object({ type: z.literal("comment"), comment: z.string() }),
     z.object({ type: z.literal("payload"), cell: z.string() }),
 ]);
 
-const parsedOperationItemCodec = z.union([
+const parsedOperationItemCodec = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("ton"), amount: z.string() }),
     z.object({ kind: z.literal("token"), amount: z.string() }),
 ]);
 
-const supportedMessageTypeCodec = z.union([
-    z.literal("jetton::excesses"),
-    z.literal("jetton::transfer"),
-    z.literal("jetton::transfer_notification"),
-    z.literal("deposit"),
-    z.literal("deposit::ok"),
-    z.literal("withdraw"),
-    z.literal("withdraw::all"),
-    z.literal("withdraw::delayed"),
-    z.literal("withdraw::ok"),
-    z.literal("airdrop"),
+const supportedMessageTypeCodec = z.enum([
+    "jetton::excesses",
+    "jetton::transfer",
+    "jetton::transfer_notification",
+    "deposit",
+    "deposit::ok",
+    "withdraw",
+    "withdraw::all",
+    "withdraw::delayed",
+    "withdraw::ok",
+    "airdrop",
 ]);
 
 const opCodec = z.object({
@@ -956,18 +971,14 @@ const parsedTransactionCodec = z.object({
         oldHash: z.string(),
         newHash: z.string(),
     }),
-    inMessage: z.union([parsedMessageCodec, z.null()]),
+    inMessage: parsedMessageCodec.nullable(),
     outMessages: z.array(parsedMessageCodec),
     parsed: z.object({
-        seqno: z.union([z.number(), z.null()]),
-        body: z.union([txBodyCodec, z.null()]),
-        status: z.union([
-            z.literal("success"),
-            z.literal("failed"),
-            z.literal("pending"),
-        ]),
-        dest: z.union([z.string(), z.null()]),
-        kind: z.union([z.literal("out"), z.literal("in")]),
+        seqno: z.number().nullable(),
+        body: txBodyCodec.nullable(),
+        status: z.enum(["success", "failed", "pending"]),
+        dest: z.string().nullable(),
+        kind: z.enum(["out", "in"]),
         amount: z.string(),
         resolvedAddress: z.string(),
         bounced: z.boolean(),

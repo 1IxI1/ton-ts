@@ -9,7 +9,11 @@ export function computeStorageFees(data: {
     now: number;
     lastPaid: number;
     storagePrices: StoragePrices[];
-    storageStat: { cells: number; bits: number; publicCells: number };
+    storageStat: {
+        cells: number | bigint;
+        bits: number | bigint;
+        publicCells?: number | undefined;
+    };
     special: boolean;
     masterchain: boolean;
 }) {
@@ -17,15 +21,24 @@ export function computeStorageFees(data: {
         data;
     if (
         now <= lastPaid ||
+        lastPaid === 0 ||
         storagePrices.length === 0 ||
-        now < storagePrices[0].utime_since ||
+        now <= storagePrices[0].utime_since ||
         special
     ) {
         return BigInt(0);
     }
+    // Start with the price in effect at lastPaid, or the first available price.
+    let i = storagePrices.length - 1;
+    while (i > 0 && storagePrices[i].utime_since > lastPaid) {
+        i--;
+    }
+
+    const cells = BigInt(storageStat.cells);
+    const bits = BigInt(storageStat.bits);
     let upto = Math.max(lastPaid, storagePrices[0].utime_since);
     let total = BigInt(0);
-    for (let i = 0; i < storagePrices.length && upto < now; i++) {
+    for (; i < storagePrices.length && upto < now; i++) {
         let valid_until =
             i < storagePrices.length - 1
                 ? Math.min(now, storagePrices[i + 1].utime_since)
@@ -34,12 +47,12 @@ export function computeStorageFees(data: {
         if (upto < valid_until) {
             let delta = valid_until - upto;
             payment +=
-                BigInt(storageStat.cells) *
+                cells *
                 (masterchain
                     ? storagePrices[i].mc_cell_price_ps
                     : storagePrices[i].cell_price_ps);
             payment +=
-                BigInt(storageStat.bits) *
+                bits *
                 (masterchain
                     ? storagePrices[i].mc_bit_price_ps
                     : storagePrices[i].bit_price_ps);

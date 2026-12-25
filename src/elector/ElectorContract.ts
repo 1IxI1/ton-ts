@@ -5,11 +5,18 @@ import {
     TupleReader,
     TupleBuilder,
     Dictionary,
+    DictionaryKey,
     DictionaryValue,
     Slice,
     Builder,
     ContractProvider,
 } from "@ton/core";
+
+const FrozenDictKey: DictionaryKey<bigint> = {
+    ...Dictionary.Keys.BigUint(256),
+    // The key is already an unsigned bigint. Avoid a temporary cell per validator.
+    parse: (key) => key,
+};
 
 const FrozenDictValue: DictionaryValue<{
     address: Address;
@@ -117,19 +124,15 @@ export class ElectorContract implements Contract {
             const frozenDict = electionsEntry.readCell();
             const totalStake = electionsEntry.readBigNumber();
             const bonuses = electionsEntry.readBigNumber();
-            let frozen: Map<
+            const frozen: Map<
                 string,
                 { address: Address; weight: bigint; stake: bigint }
             > = new Map();
             const frozenData = frozenDict
                 .beginParse()
-                .loadDictDirect(Dictionary.Keys.Buffer(32), FrozenDictValue);
+                .loadDictDirect(FrozenDictKey, FrozenDictValue);
             for (const [key, value] of frozenData) {
-                frozen.set(BigInt("0x" + key.toString("hex")).toString(10), {
-                    address: value["address"],
-                    weight: value["weight"],
-                    stake: value["stake"],
-                });
+                frozen.set(key.toString(10), value);
             }
             elections.push({
                 id,

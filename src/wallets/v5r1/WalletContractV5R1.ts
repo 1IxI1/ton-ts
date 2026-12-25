@@ -58,6 +58,34 @@ export type WalletV5R1PackedCell<T> = T extends WalletV5R1SendArgsSignable
     ? Promise<Cell>
     : Cell;
 
+// null is a known empty dictionary; undefined means we need the getter.
+function readExtensionsFromState(
+    code: Buffer,
+    data: Buffer,
+    expectedCode: Cell,
+): Cell | null | undefined {
+    try {
+        const codes = Cell.fromBoc(code);
+        if (codes.length !== 1 || !codes[0].equals(expectedCode)) {
+            return undefined;
+        }
+        // A pruned dictionary would silently omit some extensions.
+        const roots = Cell.fromBoc(data);
+        if (roots.length !== 1 || roots[0].level() !== 0) {
+            return undefined;
+        }
+
+        // V5R1 ContractState: signature flag, seqno, wallet_id, public_key, HashmapE 256 int1.
+        const slice = roots[0].beginParse().skip(1 + 32 + 32 + 256);
+        const extensions = slice.loadMaybeRef();
+        slice.endParse();
+        return extensions?.isExotic ? undefined : extensions;
+    } catch {
+        // A provider may supply an incomplete BoC or an unfamiliar layout.
+        return undefined;
+    }
+}
+
 export class WalletContractV5R1 implements Contract {
     static OpCodes = {
         auth_extension: 0x6578746e,
@@ -167,13 +195,22 @@ export class WalletContractV5R1 implements Contract {
      * Get Wallet Extensions
      */
     async getExtensions(provider: ContractProvider) {
-        let state = await provider.getState();
-        if (state.state.type === "active") {
-            const result = await provider.get("get_extensions", []);
-            return result.stack.readCellOpt();
-        } else {
+        const { state } = await provider.getState();
+        if (state.type !== "active") {
             return null;
         }
+        if (state.code && state.data) {
+            const extensions = readExtensionsFromState(
+                state.code,
+                state.data,
+                this.init.code,
+            );
+            if (extensions !== undefined) {
+                return extensions;
+            }
+        }
+        const result = await provider.get("get_extensions", []);
+        return result.stack.readCellOpt();
     }
 
     /**

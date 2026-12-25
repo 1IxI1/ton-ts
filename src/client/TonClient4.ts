@@ -137,10 +137,18 @@ export class TonClient4 {
     }
 
     /**
-     * Get block info by unix timestamp
-     * @param seqno block sequence number
+     * Get account state at a masterchain block.
+     * To find a block by Unix timestamp, use {@link TonClient4.getBlockByUtime}.
+     * @param seqno masterchain block sequence number
      * @param address account address
      * @returns account info
+     * @example
+     * ```ts
+     * async function getLatestAccount(client: TonClient4, address: Address) {
+     *     const { last } = await client.getLastBlock();
+     *     return client.getAccount(last.seqno, address);
+     * }
+     * ```
      */
     async getAccount(seqno: number, address: Address) {
         let res = await this.#axios.get(

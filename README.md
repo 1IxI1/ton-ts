@@ -18,53 +18,76 @@ yarn add @ton/ton @ton/crypto @ton/core buffer
 
 #### Browser polyfill
 
+If your browser bundle doesn't provide a global `Buffer`, create a separate module
+using the `buffer` package installed above:
+
 ```js
-// Add before using library
-require("buffer");
+// polyfills.js
+import { Buffer } from "buffer";
+
+globalThis.Buffer ??= Buffer;
+```
+
+Import it first in your entry point so it runs before the SDK loads:
+
+```js
+import "./polyfills.js";
+import { WalletContractV4 } from "@ton/ton";
 ```
 
 ## Usage
 
-To use this library you need HTTP API endpoint, you can use one of the public endpoints:
-
-- Mainnet: https://toncenter.com/api/v2/jsonRPC
-- Testnet: https://testnet.toncenter.com/api/v2/jsonRPC
+This example creates a temporary V4 wallet and signs a transfer to its own
+address. It runs offline and prints the hash of the signed message body.
+It sends nothing and discards the keys on exit. Do not fund this wallet.
 
 ```ts
 import { TonClient, WalletContractV4, internal } from "@ton/ton";
 import { mnemonicNew, mnemonicToPrivateKey } from "@ton/crypto";
 
-// Create Client
-const client = new TonClient({
-  endpoint: 'https://toncenter.com/api/v2/jsonRPC',
-});
+async function main(endpoint?: string) {
+  const mnemonic = await mnemonicNew();
+  const keyPair = await mnemonicToPrivateKey(mnemonic);
+  const wallet = WalletContractV4.create({
+    workchain: 0, // basechain
+    publicKey: keyPair.publicKey,
+  });
 
-// Generate new key
-const mnemonic = await mnemonicNew();
-const keyPair = await mnemonicToPrivateKey(mnemonic);
+  let seqno = 0; // A new wallet starts at zero.
+  if (endpoint) {
+    const client = new TonClient({ endpoint });
+    const contract = client.open(wallet);
+    const balance = await contract.getBalance();
+    seqno = await contract.getSeqno();
+    console.log({ balance, seqno });
+  }
 
-// Create wallet contract
-const wallet = WalletContractV4.create({
-  workchain: 0, // basechain
-  publicKey: keyPair.publicKey,
-});
-const contract = client.open(wallet);
+  const transfer = wallet.createTransfer({
+    seqno,
+    secretKey: keyPair.secretKey,
+    messages: [
+      internal({
+        to: wallet.address,
+        value: "1.5",
+        body: "Hello world",
+      }),
+    ],
+  });
+  console.log("Transfer body hash:", transfer.hash().toString("hex"));
+}
 
-// Get balance
-const balance = await contract.getBalance();
-
-// Create a transfer
-const seqno = await contract.getSeqno();
-const transfer = await contract.createTransfer({
-  seqno,
-  secretKey: keyPair.secretKey,
-  messages: [internal({
-    value: '1.5',
-    to: 'EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N',
-    body: 'Hello world',
-  })]
-});
+main().catch(console.error);
 ```
+
+To read the balance and sequence number before signing, pass one of these
+JSON-RPC endpoints to `main`:
+
+- Testnet: https://testnet.toncenter.com/api/v2/jsonRPC
+- Mainnet: https://toncenter.com/api/v2/jsonRPC
+
+`getBalance()` returns a `bigint` in the smallest unit. In those units,
+`value: "1.5"` is `1_500_000_000n`. For an existing wallet, use the current
+sequence number from `getSeqno()` when creating a transfer.
 
 ## Formatting
 
@@ -78,10 +101,16 @@ yarn run format
 
 ## Testing
 
+Run the Wallet V4 action serialization tests offline from the repository root:
+
+```sh
+yarn test --runTestsByPath src/wallets/v4/WalletContractV4Actions.spec.ts
+```
+
 ### Debugging in tests
 
-By default tests are running using multiple worker threads. It's faster, but
-undesirable during debugging. `SINGLETHREADED` env variable covers this case
+`SINGLETHREADED=1` limits Jest to one worker for debugging. The full suite
+below still includes tests that make network requests.
 
 ```sh
 SINGLETHREADED=1 yarn run test

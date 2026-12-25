@@ -7,6 +7,7 @@ import {
     storeOutList,
 } from "@ton/core";
 import {
+    isOutActionBasic,
     isOutActionExtended,
     OutActionAddExtension,
     OutActionExtended,
@@ -87,31 +88,31 @@ export function loadOutActionV5BetaExtended(slice: Slice): OutActionExtended {
 export function storeOutListExtendedV5Beta(
     actions: (OutActionExtended | OutActionSendMsg)[],
 ) {
-    const [action, ...rest] = actions;
-
-    if (!action || !isOutActionExtended(action)) {
-        if (actions.some(isOutActionExtended)) {
-            throw new Error(
-                "Can't serialize actions list: all extended actions must be placed before out actions",
-            );
+    const extended: OutActionExtended[] = [];
+    for (const action of actions) {
+        if (!isOutActionExtended(action)) {
+            break;
         }
-
-        return (builder: Builder) => {
-            builder.storeUint(0, 1).storeRef(
-                beginCell()
-                    .store(storeOutList(actions as OutActionSendMsg[]))
-                    .endCell(),
-            );
-        };
+        extended.push(action);
+    }
+    const messages = extended.length ? actions.slice(extended.length) : actions;
+    if (!messages.every(isOutActionBasic)) {
+        throw new Error(
+            "Can't serialize actions list: all extended actions must be placed before out actions",
+        );
     }
 
     return (builder: Builder) => {
-        builder
-            .storeUint(1, 1)
-            .store(storeOutActionExtendedV5Beta(action))
-            .storeRef(
-                beginCell().store(storeOutListExtendedV5Beta(rest)).endCell(),
-            );
+        // Build from the OutList up, writing only the head inline.
+        let tail = (extended.length === 0 ? builder : beginCell())
+            .storeUint(0, 1)
+            .storeRef(beginCell().store(storeOutList(messages)));
+        for (let i = extended.length - 1; i >= 0; i--) {
+            tail = (i === 0 ? builder : beginCell())
+                .storeUint(1, 1)
+                .store(storeOutActionExtendedV5Beta(extended[i]))
+                .storeRef(tail);
+        }
     };
 }
 
@@ -127,12 +128,14 @@ export function loadOutListExtendedV5Beta(
         slice = slice.loadRef().beginParse();
     }
 
-    const commonAction = loadOutList(slice.loadRef().beginParse());
-    if (commonAction.some((i) => i.type === "setCode")) {
-        throw new Error(
-            "Can't deserialize actions list: only sendMsg actions are allowed for wallet v5",
-        );
+    for (const action of loadOutList(slice.loadRef().beginParse())) {
+        if (action.type !== "sendMsg") {
+            throw new Error(
+                "Can't deserialize actions list: only sendMsg actions are allowed for wallet v5",
+            );
+        }
+        actions.push(action);
     }
 
-    return actions.concat(commonAction as OutActionSendMsg[]);
+    return actions;
 }

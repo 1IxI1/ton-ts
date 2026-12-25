@@ -68,7 +68,7 @@ export function computeFwdFees(
 }
 
 //
-// Source: https://github.com/ton-foundation/ton/blob/ae5c0720143e231c32c3d2034cfe4e533a16d969/crypto/block/transaction.cpp#L761
+// Source: https://github.com/ton-blockchain/ton/blob/9a42919dce98971a6653d326347efcce40bad026/crypto/block/transaction.cpp#L1317
 //
 
 export function computeGasPrices(
@@ -78,10 +78,9 @@ export function computeGasPrices(
     if (gasUsed <= prices.flatLimit) {
         return prices.flatPrice;
     } else {
-        //  td::rshift(gas_price256 * (gas_used - cfg.flat_gas_limit), 16, 1) + cfg.flat_gas_price
         return (
             prices.flatPrice +
-            ((prices.price * (gasUsed - prices.flatLimit)) >> 16n)
+            shr16ceil(prices.price * (gasUsed - prices.flatLimit))
         );
     }
 }

@@ -746,8 +746,9 @@ export function configParseGasLimitsPrices(
     if (!slice) {
         throw Error("No gas limits slice");
     }
-    const tag = slice.loadUint(8);
+    const tag = slice.preloadUint(8);
     if (tag === 0xd1) {
+        slice.skip(8);
         const flatLimit = slice.loadUintBig(64);
         const flatGasPrice = slice.loadUintBig(64);
         const other = parseGasLimitsInternal(slice);
@@ -755,6 +756,12 @@ export function configParseGasLimitsPrices(
             flatLimit,
             flatGasPrice,
             other,
+        };
+    } else if (tag === 0xdd || tag === 0xde) {
+        return {
+            flatLimit: 0n,
+            flatGasPrice: 0n,
+            other: parseGasLimitsInternal(slice),
         };
     } else {
         throw Error("Invalid gas limits");

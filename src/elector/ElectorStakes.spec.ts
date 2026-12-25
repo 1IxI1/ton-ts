@@ -61,6 +61,7 @@ describe("ElectorContract stakes", () => {
                     .storeBuffer(Buffer.alloc(32, i + 1))
                     .storeUint(weight, 64)
                     .storeCoins(stake)
+                    .storeBit(false) // banned
                     .endCell(),
             );
         }
@@ -73,6 +74,7 @@ describe("ElectorContract stakes", () => {
         entry.writeCell(beginCell().storeDictDirect(entries).endCell());
         entry.writeNumber(stake * BigInt(keys.length));
         entry.writeNumber(123n);
+        entry.writeCell(null); // complaints
         const provider = providerReturning({
             type: "tuple",
             items: [{ type: "tuple", items: entry.build() }, { type: "null" }],

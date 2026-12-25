@@ -1293,6 +1293,14 @@ export function loadConfigParamsAsSlice(
     return params;
 }
 
+function parseOptionalConfig<T>(
+    slice: Slice | undefined,
+    parse: (slice: Slice) => T,
+): T | null {
+    return slice ? parse(slice) : null;
+}
+
+/** `burningConfig` is null when parameter 5 is absent. */
 export function parseFullConfig(configs: Map<number, Slice>) {
     return {
         configAddress: configParseMasterAddressRequired(configs.get(0)),
@@ -1300,7 +1308,7 @@ export function parseFullConfig(configs: Map<number, Slice>) {
         minterAddress: configParseMasterAddress(configs.get(2)),
         feeCollectorAddress: configParseMasterAddress(configs.get(3)),
         dnsRootAddress: configParseMasterAddress(configs.get(4)),
-        burningConfig: configParse5(configs.get(5)),
+        burningConfig: parseOptionalConfig(configs.get(5), configParse5),
         globalVersion: configParse8(configs.get(8)),
         workchains: configParse12(configs.get(12)),
         voting: parseVotingSetup(configs.get(11)),
@@ -1337,6 +1345,10 @@ export function parseFullConfig(configs: Map<number, Slice>) {
     };
 }
 
+/**
+ * `burningConfig` (5), `suspended` (44) and `precompiledContracts` (45)
+ * are each null when the corresponding parameter is absent.
+ */
 export function parseFullerConfig(configs: Map<number, Slice>) {
     return {
         configAddress: configParseMasterAddressRequired(configs.get(0)),
@@ -1344,7 +1356,7 @@ export function parseFullerConfig(configs: Map<number, Slice>) {
         minterAddress: configParseMasterAddress(configs.get(2)),
         feeCollectorAddress: configParseMasterAddress(configs.get(3)),
         dnsRootAddress: configParseMasterAddress(configs.get(4)),
-        burningConfig: configParse5(configs.get(5)),
+        burningConfig: parseOptionalConfig(configs.get(5), configParse5),
         extraCurrenciesMintPrices: configParse6(configs.get(6)),
         extraCurrencies: configParse7(configs.get(7)),
         globalVersion: configParse8(configs.get(8)),
@@ -1384,8 +1396,11 @@ export function parseFullerConfig(configs: Map<number, Slice>) {
             nextTempValidators: configParseValidatorSet(configs.get(37)),
         },
         validatorsPunish: configParse40(configs.get(40)),
-        suspended: configParse44(configs.get(44)),
-        precompiledContracts: configParse45(configs.get(45)),
+        suspended: parseOptionalConfig(configs.get(44), configParse44),
+        precompiledContracts: parseOptionalConfig(
+            configs.get(45),
+            configParse45,
+        ),
         bridges: {
             ethereum: configParseBridge(configs.get(71)),
             binance: configParseBridge(configs.get(72)),

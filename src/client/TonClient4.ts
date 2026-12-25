@@ -539,7 +539,7 @@ function createProvider(
                 throw Error("Exit code: " + method.exitCode);
             }
             return {
-                stack: new TupleReader(method.result),
+                stack: method.reader,
             };
         },
         async external(message) {

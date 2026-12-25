@@ -91,7 +91,7 @@ export class TonClient {
         stack: TupleItem[] = [],
     ): Promise<{ gas_used: number; stack: TupleReader }> {
         let res = await this.api.callGetMethod(address, name, stack);
-        if (res.exit_code !== 0) {
+        if (res.exit_code !== 0 && res.exit_code !== 1) {
             throw Error(
                 "Unable to execute get method. Got exit_code: " + res.exit_code,
             );
@@ -120,7 +120,7 @@ export class TonClient {
      * @param address contract address
      * @param name name of method
      * @param params optional parameters
-     * @returns stack and gas_used field
+     * @returns stack, gas_used and exit_code
      */
     async runMethodWithError(
         address: Address,
@@ -139,15 +139,15 @@ export class TonClient {
      * Invoke get method that returns error code instead of throwing error
      * @param address contract address
      * @param name name of method
-     * @param params optional parameters
-     * @returns stack and gas_used field
+     * @param stack optional parameters
+     * @returns stack, gas_used and exit_code
      * @deprecated use runMethodWithError instead
      */
     async callGetMethodWithError(
         address: Address,
         name: string,
         stack: TupleItem[] = [],
-    ): Promise<{ gas_used: number; stack: TupleReader }> {
+    ) {
         return this.runMethodWithError(address, name, stack);
     }
 

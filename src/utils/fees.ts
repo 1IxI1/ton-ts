@@ -1,4 +1,4 @@
-import { Builder, Cell, loadMessageRelaxed, storeStateInit } from "@ton/core";
+import { Cell, loadCommonMessageInfoRelaxed } from "@ton/core";
 import { MsgPrices, StoragePrices } from "../config/ConfigParser";
 
 //
@@ -91,63 +91,51 @@ export function computeGasPrices(
 //
 
 export function computeExternalMessageFees(msgPrices: MsgPrices, cell: Cell) {
-    // Collect stats
-    let storageStats = collectCellStats(cell);
-    storageStats.bits -= cell.bits.length;
-    storageStats.cells -= 1;
-
-    return computeFwdFees(
-        msgPrices,
-        BigInt(storageStats.cells),
-        BigInt(storageStats.bits),
-    );
+    return computeReferencedFees(msgPrices, cell);
 }
 
+/**
+ * Prices the supplied message layout. Filling in the sender, value or fees
+ * during the action phase can move inline StateInit or body data into refs.
+ */
 export function computeMessageForwardFees(msgPrices: MsgPrices, cell: Cell) {
-    let msg = loadMessageRelaxed(cell.beginParse());
-    let storageStats: { bits: number; cells: number } = { bits: 0, cells: 0 };
-
-    // Init
-    if (msg.init) {
-        const rawBuilder = new Cell().asBuilder();
-        storeStateInit(msg.init)(rawBuilder);
-        const raw = rawBuilder.endCell();
-
-        let c = collectCellStats(raw);
-        c.bits -= raw.bits.length;
-        c.cells -= 1;
-        storageStats.bits += c.bits;
-        storageStats.cells += c.cells;
+    const slice = cell.beginParse();
+    const info = loadCommonMessageInfoRelaxed(slice);
+    // Since global version 10 the extra currency dictionary in the header
+    // is excluded. The remaining refs preserve the original init/body layout.
+    const fees = computeReferencedFees(msgPrices, cell, slice.offsetRefs);
+    if (info.type === "external-out") {
+        return { fees, remaining: 0n };
     }
 
-    // Body
-    let bc = collectCellStats(msg.body);
-    bc.bits -= msg.body.bits.length;
-    bc.cells -= 1;
-    storageStats.bits += bc.bits;
-    storageStats.cells += bc.cells;
-
-    // NOTE: Extra currencies are ignored for now
-
-    let fees = computeFwdFees(
-        msgPrices,
-        BigInt(storageStats.cells),
-        BigInt(storageStats.bits),
-    );
-    let res = (fees * BigInt(msgPrices.firstFrac)) >> 16n;
-    let remaining = fees - res;
-    return { fees: res, remaining };
+    const actionFee = (fees * BigInt(msgPrices.firstFrac)) >> 16n;
+    return { fees: actionFee, remaining: fees - actionFee };
 }
 
-function collectCellStats(cell: Cell): { bits: number; cells: number } {
-    let bits = cell.bits.length;
-    let cells = 1;
-    for (let ref of cell.refs) {
-        let r = collectCellStats(ref);
-        cells += r.cells;
-        bits += r.bits;
+function computeReferencedFees(
+    msgPrices: MsgPrices,
+    cell: Cell,
+    offsetRefs = 0,
+) {
+    // The lump price covers the message root, including all inline bits.
+    if (cell.refs.length === offsetRefs) {
+        return msgPrices.lumpPrice;
     }
-    return { bits, cells };
+
+    const pending = cell.refs.slice(offsetRefs);
+    const seen = new Set<string>();
+    let bits = 0;
+    while (pending.length > 0) {
+        const ref = pending.pop()!;
+        const hash = ref.hash().toString("hex");
+        if (seen.has(hash)) {
+            continue;
+        }
+        seen.add(hash);
+        bits += ref.bits.length;
+        pending.push(...ref.refs);
+    }
+    return computeFwdFees(msgPrices, BigInt(seen.size), BigInt(bits));
 }
 
 function shr16ceil(src: bigint) {

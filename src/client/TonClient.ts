@@ -331,23 +331,12 @@ export class TonClient {
      * @param src message body
      */
     async sendExternalMessage(contract: Contract, src: Cell) {
-        if (
-            (await this.isContractDeployed(contract.address)) ||
-            !contract.init
-        ) {
-            const message = external({
-                to: contract.address,
-                body: src,
-            });
-            await this.sendMessage(message);
-        } else {
-            const message = external({
-                to: contract.address,
-                init: contract.init,
-                body: src,
-            });
-            await this.sendMessage(message);
-        }
+        const { address, init } = contract;
+        const neededInit =
+            init && !(await this.isContractDeployed(address)) ? init : null;
+        await this.sendMessage(
+            external({ to: address, init: neededInit, body: src }),
+        );
     }
 
     /**
@@ -356,7 +345,9 @@ export class TonClient {
      * @returns true if contract is in active state
      */
     async isContractDeployed(address: Address) {
-        return (await this.getContractState(address)).state === "active";
+        return (
+            (await this.api.getAddressInformation(address)).state === "active"
+        );
     }
 
     /**

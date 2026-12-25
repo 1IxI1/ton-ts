@@ -53,15 +53,18 @@ const bocResponse = z.object({
     "@type": z.literal("ok"),
 });
 
+const fees = z.object({
+    "@type": z.literal("fees"),
+    in_fwd_fee: z.number(),
+    storage_fee: z.number(),
+    gas_fee: z.number(),
+    fwd_fee: z.number(),
+});
+
 const feeResponse = z.object({
     "@type": z.literal("query.fees"),
-    source_fees: z.object({
-        "@type": z.literal("fees"),
-        in_fwd_fee: z.number(),
-        storage_fee: z.number(),
-        gas_fee: z.number(),
-        fwd_fee: z.number(),
-    }),
+    source_fees: fees,
+    destination_fees: z.array(fees).optional(),
 });
 
 const callGetMethod = z.object({

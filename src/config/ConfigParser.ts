@@ -390,7 +390,7 @@ export function configParse40(
     }
 
     const defaultFlatFine = slice.loadCoins();
-    const defaultProportionaFine = slice.loadCoins();
+    const defaultProportionaFine = slice.loadUintBig(32);
     const severityFlatMult = slice.loadUint(16);
     const severityProportionalMult = slice.loadUint(16);
     const unfunishableInterval = slice.loadUint(16);

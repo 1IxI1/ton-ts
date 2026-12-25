@@ -411,16 +411,35 @@ export class TonClient {
     }
 }
 
-function parseStackEntry(x: any): any {
+function parseStackSequence(
+    type: "tuple" | "list",
+    elements: unknown[],
+): TupleItem {
+    if (type === "tuple") {
+        return { type, items: elements.map(parseStackEntry) };
+    }
+
+    // Tonlib flattens Lisp lists into their heads in order. Restore the TVM pairs.
+    let tail: TupleItem = { type: "null" };
+    for (let i = elements.length - 1; i >= 0; i--) {
+        tail = { type: "tuple", items: [parseStackEntry(elements[i]), tail] };
+    }
+    return tail;
+}
+
+function parseStackEntry(x: any): TupleItem {
     const typeName = x["@type"];
     switch (typeName) {
         case "tvm.list":
+            return parseStackSequence("list", x.elements);
         case "tvm.tuple":
-            return x.elements.map(parseStackEntry);
+            return parseStackSequence("tuple", x.elements);
         case "tvm.cell":
-            return Cell.fromBoc(Buffer.from(x.bytes, "base64"))[0];
         case "tvm.slice":
-            return Cell.fromBoc(Buffer.from(x.bytes, "base64"))[0];
+            return {
+                type: typeName === "tvm.cell" ? "cell" : "slice",
+                cell: Cell.fromBoc(Buffer.from(x.bytes, "base64"))[0],
+            };
         case "tvm.stackEntryCell":
             return parseStackEntry(x.cell);
         case "tvm.stackEntrySlice":
@@ -432,7 +451,7 @@ function parseStackEntry(x: any): any {
         case "tvm.stackEntryNumber":
             return parseStackEntry(x.number);
         case "tvm.numberDecimal":
-            return BigInt(x.number);
+            return { type: "int", value: BigInt(x.number) };
         default:
             throw Error("Unsupported item type: " + typeName);
     }
@@ -464,11 +483,7 @@ function parseStackItem(s: any): TupleItem {
             cell: Cell.fromBoc(Buffer.from(s[1].bytes, "base64"))[0],
         };
     } else if (s[0] === "tuple" || s[0] === "list") {
-        if (s[1].elements.length === 0) {
-            return { type: "null" };
-        }
-
-        return { type: "tuple", items: s[1].elements.map(parseStackEntry) };
+        return parseStackSequence(s[0], s[1].elements);
     } else {
         throw Error("Unsupported stack item type: " + s[0]);
     }

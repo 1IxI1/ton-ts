@@ -542,7 +542,7 @@ export function configParse12(slice: Slice | null | undefined) {
     }
 
     const wd = slice.loadDict(
-        Dictionary.Keys.Uint(32),
+        Dictionary.Keys.Int(32),
         WorkchainDescriptorDictValue,
     );
     if (wd) {
@@ -958,6 +958,7 @@ export type ConsensusConfigOld = {
     maxBlockBytes: number;
     maxColaltedBytes: number;
     flags?: undefined;
+    useQuic?: undefined;
     newCatchainIds?: undefined;
     protoVersion?: undefined;
     catchainMaxBlocksCoeff?: undefined;
@@ -973,6 +974,7 @@ export type ConsensusConfigNew = {
     maxBlockBytes: number;
     maxColaltedBytes: number;
     flags: number;
+    useQuic?: undefined;
     newCatchainIds: boolean;
     protoVersion?: undefined;
     catchainMaxBlocksCoeff?: undefined;
@@ -988,6 +990,7 @@ export type ConsensusConfigV3 = {
     maxBlockBytes: number;
     maxColaltedBytes: number;
     flags: number;
+    useQuic?: undefined;
     newCatchainIds: boolean;
     protoVersion: number;
     catchainMaxBlocksCoeff?: undefined;
@@ -1002,7 +1005,10 @@ export type ConsensusConfigV4 = {
     catchainMaxDeps: number;
     maxBlockBytes: number;
     maxColaltedBytes: number;
+    /** Six reserved bits. Earlier parsers included useQuic as the low bit. */
     flags: number;
+    /** Always decoded for #d9; optional for compatibility with existing objects. */
+    useQuic?: boolean;
     newCatchainIds: boolean;
     protoVersion: number;
     catchainMaxBlocksCoeff: number;
@@ -1106,7 +1112,8 @@ export function configParse29(
             protoVersion,
         };
     } else if (magic === 0xd9) {
-        const flags = slice.loadUint(7);
+        const flags = slice.loadUint(6);
+        const useQuic = slice.loadBit();
         const newCatchainIds = slice.loadBit();
         const roundCandidates = slice.loadUint(8);
         const nextCandidateDelay = slice.loadUint(32);
@@ -1120,6 +1127,7 @@ export function configParse29(
         const catchainMaxBlocksCoeff = slice.loadUint(32);
         return {
             flags,
+            useQuic,
             newCatchainIds,
             roundCandidates,
             nextCandidateDelay,

@@ -1,16 +1,17 @@
 import { Address, beginCell } from "@ton/core";
 import { TonClient } from "./TonClient";
 import { TonClient4 } from "./TonClient4";
-import { backoff } from "../utils/time";
+import { retryTestRequest } from "../utils/testUtils";
 
 type ECMap = { [k: number]: bigint };
 
 let describeConditional = process.env.TEST_CLIENTS ? describe : describe.skip;
 
 describeConditional("TonClient", () => {
-    let client = new TonClient4({
-        endpoint: "https://mainnet-v4.tonhubapi.com",
-    });
+    const endpoint = "https://mainnet-v4.tonhubapi.com";
+    const client = new TonClient4({ endpoint });
+    // Six sequential requests with one retry each: 6 × (2 × 4s + 0.5s) = 51s.
+    const retryClient = new TonClient4({ endpoint, timeout: 4_000 });
     const testAddress = Address.parse(
         "EQBicYUqh1j9Lnqv9ZhECm0XNPaB7_HcwoBb3AJnYYfqB38_",
     );
@@ -41,19 +42,16 @@ describeConditional("TonClient", () => {
     });
 
     it("should get account parsed transactions", async () => {
-        let accountLite = await backoff(
-            async () => await client.getAccountLite(seqno, testAddress),
-            true,
+        let accountLite = await retryTestRequest(() =>
+            retryClient.getAccountLite(seqno, testAddress),
         );
-        let parsedTransactions = await backoff(
-            async () =>
-                await client.getAccountTransactionsParsed(
-                    testAddress,
-                    BigInt(accountLite.account.last!.lt),
-                    Buffer.from(accountLite.account.last!.hash, "base64"),
-                    10,
-                ),
-            true,
+        let parsedTransactions = await retryTestRequest(() =>
+            retryClient.getAccountTransactionsParsed(
+                testAddress,
+                BigInt(accountLite.account.last!.lt),
+                Buffer.from(accountLite.account.last!.hash, "base64"),
+                10,
+            ),
         );
 
         console.log(parsedTransactions.transactions.length);
@@ -84,14 +82,11 @@ describeConditional("TonClient", () => {
         ];
 
         for (let i = 0; i < testAddresses.length; i++) {
-            let res = await backoff(
-                async () => await client.getAccount(seqno, testAddresses[i]),
-                false,
+            let res = await retryTestRequest(() =>
+                retryClient.getAccount(seqno, testAddresses[i]),
             );
-            let resLite = await backoff(
-                async () =>
-                    await client.getAccountLite(seqno, testAddresses[i]),
-                false,
+            let resLite = await retryTestRequest(() =>
+                retryClient.getAccountLite(seqno, testAddresses[i]),
             );
             let expected = expectedEc[i];
 
@@ -107,7 +102,7 @@ describeConditional("TonClient", () => {
                 }
             }
         }
-    });
+    }, 60_000);
 
     it("should run method", async () => {
         let result = await client.runMethod(seqno, testAddress, "seqno");

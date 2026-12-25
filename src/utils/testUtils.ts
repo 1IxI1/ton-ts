@@ -8,6 +8,18 @@
 
 import { Address } from "@ton/core";
 import { keyPairFromSeed, sha256_sync } from "@ton/crypto";
+import { delay } from "./time";
+
+export async function retryTestRequest<T>(
+    request: () => Promise<T>,
+): Promise<T> {
+    try {
+        return await request();
+    } catch {
+        await delay(500);
+        return request();
+    }
+}
 
 export function randomTestKey(seed: string) {
     const hash = sha256_sync(seed);

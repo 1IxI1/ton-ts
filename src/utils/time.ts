@@ -15,7 +15,7 @@ export function exponentialBackoffDelay(
     let maxDelayRet =
         minDelay +
         ((maxDelay - minDelay) / maxFailureCount) *
-            Math.max(currentFailureCount, maxFailureCount);
+            Math.min(currentFailureCount, maxFailureCount);
     return Math.round(Math.random() * maxDelayRet);
 }
 
@@ -24,17 +24,17 @@ export async function delay(ms: number) {
 }
 
 export function delayBreakable(ms: number) {
-    // We can cancel delay from outer code
-    let promiseResolver: ((value?: any | PromiseLike<any>) => void) | null =
-        null;
-    let resolver = () => {
-        if (promiseResolver) {
-            promiseResolver();
-        }
+    let finish: (() => void) | undefined;
+    const resolver = () => {
+        finish?.();
+        finish = undefined;
     };
-    let promise = new Promise((resolve) => {
-        promiseResolver = resolve;
-        setTimeout(resolve, ms);
+    const promise = new Promise((resolve) => {
+        const timer = setTimeout(resolver, ms);
+        finish = () => {
+            clearTimeout(timer);
+            resolve(undefined);
+        };
     });
     return { promise, resolver };
 }

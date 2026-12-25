@@ -5,5 +5,14 @@
         "declaration": true,
         "outDir": "./dist"
     },
-    "include": ["src/**/*"]
+    "include": ["src/**/*"],
+    "exclude": [
+        "src/**/*.spec.*",
+        "src/**/*.test.*",
+        "src/**/*.trait.*",
+        "src/utils/createTestClient.ts",
+        "src/utils/createTestClient4.ts",
+        "src/utils/testUtils.ts",
+        "src/utils/testWallets.ts"
+    ]
 }

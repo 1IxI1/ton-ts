@@ -11,23 +11,30 @@ export interface TonCache {
     get(namespace: string, key: string): Promise<string | null>;
 }
 
+const MAX_CACHE_ENTRIES = 128;
+
 export class InMemoryCache implements TonCache {
-    private cache = new Map<string, string>();
+    private readonly cache = new Map<string, string>();
 
     set = async (namespace: string, key: string, value: string | null) => {
+        const cacheKey = namespace + "$$" + key;
+        this.cache.delete(cacheKey);
         if (value !== null) {
-            this.cache.set(namespace + "$$" + key, value);
-        } else {
-            this.cache.delete(namespace + "$$" + key);
+            this.cache.set(cacheKey, value);
+            if (this.cache.size > MAX_CACHE_ENTRIES) {
+                this.cache.delete(this.cache.keys().next().value!);
+            }
         }
     };
 
     get = async (namespace: string, key: string) => {
-        let res = this.cache.get(namespace + "$$" + key);
-        if (res !== undefined) {
-            return res;
-        } else {
-            return null;
+        const cacheKey = namespace + "$$" + key;
+        const value = this.cache.get(cacheKey);
+        if (value !== undefined) {
+            // Map iterates in insertion order, so move hits to the end.
+            this.cache.delete(cacheKey);
+            this.cache.set(cacheKey, value);
         }
+        return value ?? null;
     };
 }

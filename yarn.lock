@@ -1592,7 +1592,6 @@ __metadata:
     "@types/jest": ^29.5.12
     "@types/node": ^20.11.30
     axios: ^1.15.0
-    dataloader: ^2.0.0
     jest: ^29.7.0
     release-it: ^17.1.1
     typescript: ^5.6.3
@@ -2639,13 +2638,6 @@ __metadata:
   version: 6.0.2
   resolution: "data-uri-to-buffer@npm:6.0.2"
   checksum: 8b6927c33f9b54037f442856be0aa20e5fd49fa6c9c8ceece408dc306445d593ad72d207d57037c529ce65f413b421da800c6827b1dbefb607b8056f17123a61
-  languageName: node
-  linkType: hard
-
-"dataloader@npm:^2.0.0":
-  version: 2.2.2
-  resolution: "dataloader@npm:2.2.2"
-  checksum: 4dabd247089c29f194e94d5434d504f99156c5c214a03463c20f3f17f40398d7e179edee69a27c16e315519ac8739042a810090087ae26449a0e685156a02c65
   languageName: node
   linkType: hard
 

@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 import { InMemoryCache, TonCache } from "./TonCache";
-import DataLoader from "dataloader";
 import axios, { AxiosAdapter } from "axios";
 import { Address, Cell, TupleItem } from "@ton/core";
 import { z } from "zod";
@@ -146,44 +145,44 @@ export type HTTPTransaction = z.TypeOf<typeof getTransactions>[number];
 export type HTTPMessage = z.TypeOf<typeof message>;
 
 class TypedCache<K, V> {
-    readonly namespace: string;
-    readonly cache: TonCache;
-    readonly codec: z.ZodType<V>;
-    readonly keyEncoder: (src: K) => string;
+    private readonly pending = new Map<string, Promise<V>>();
 
     constructor(
-        namespace: string,
-        cache: TonCache,
-        codec: z.ZodType<V>,
-        keyEncoder: (src: K) => string,
-    ) {
-        this.namespace = namespace;
-        this.cache = cache;
-        this.codec = codec;
-        this.keyEncoder = keyEncoder;
+        private readonly namespace: string,
+        private readonly cache: TonCache,
+        private readonly codec: z.ZodType<V>,
+        private readonly keyEncoder: (src: K) => string,
+        private readonly load: (key: K) => Promise<V>,
+    ) {}
+
+    async get(key: K): Promise<V> {
+        const cacheKey = this.keyEncoder(key);
+        const pending = this.pending.get(cacheKey);
+        if (pending) {
+            // Only concurrent readers share a response. Zod gives each its own mutable result.
+            return this.codec.parse(await pending);
+        }
+
+        const request = this.getOrLoad(key, cacheKey);
+        this.pending.set(cacheKey, request);
+        try {
+            return await request;
+        } finally {
+            this.pending.delete(cacheKey);
+        }
     }
 
-    async get(key: K) {
-        let ex = await this.cache.get(this.namespace, this.keyEncoder(key));
-        if (ex) {
-            let decoded = this.codec.safeParse(JSON.parse(ex));
+    private async getOrLoad(key: K, cacheKey: string): Promise<V> {
+        const cached = await this.cache.get(this.namespace, cacheKey);
+        if (cached) {
+            const decoded = this.codec.safeParse(JSON.parse(cached));
             if (decoded.success) {
                 return decoded.data;
             }
         }
-        return null;
-    }
-
-    async set(key: K, value: V | null) {
-        if (value !== null) {
-            await this.cache.set(
-                this.namespace,
-                this.keyEncoder(key),
-                JSON.stringify(value),
-            );
-        } else {
-            await this.cache.set(this.namespace, this.keyEncoder(key), null);
-        }
+        const value = await this.load(key);
+        await this.cache.set(this.namespace, cacheKey, JSON.stringify(value));
+        return value;
     }
 }
 
@@ -213,16 +212,13 @@ export class HttpApi {
     readonly cache: TonCache;
 
     private readonly parameters: HttpApiResolvedParameters;
-    private shardCache: TypedCache<number, z.TypeOf<typeof blockIdExt>[]>;
-    private shardLoader: DataLoader<number, z.TypeOf<typeof blockIdExt>[]>;
-    private shardTransactionsCache: TypedCache<
+    private readonly shardCache: TypedCache<
+        number,
+        z.TypeOf<typeof blockIdExt>[]
+    >;
+    private readonly shardTransactionsCache: TypedCache<
         { workchain: number; shard: string; seqno: number },
         z.TypeOf<typeof getBlockTransactions>
-    >;
-    private shardTransactionsLoader: DataLoader<
-        { workchain: number; shard: string; seqno: number },
-        z.TypeOf<typeof getBlockTransactions>,
-        string
     >;
 
     constructor(endpoint: string, parameters?: HttpApiParameters) {
@@ -241,22 +237,9 @@ export class HttpApi {
             this.cache,
             z.array(blockIdExt),
             (src) => src + "",
+            async (seqno) =>
+                (await this.doCall("shards", { seqno }, getShards)).shards,
         );
-        this.shardLoader = new DataLoader(async (src) => {
-            return await Promise.all(
-                src.map(async (v) => {
-                    const cached = await this.shardCache.get(v);
-                    if (cached) {
-                        return cached;
-                    }
-                    let loaded = (
-                        await this.doCall("shards", { seqno: v }, getShards)
-                    ).shards;
-                    await this.shardCache.set(v, loaded);
-                    return loaded;
-                }),
-            );
-        });
 
         // Shard Transactions
         this.shardTransactionsCache = new TypedCache(
@@ -264,33 +247,8 @@ export class HttpApi {
             this.cache,
             getBlockTransactions,
             (src) => src.workchain + ":" + src.shard + ":" + src.seqno,
-        );
-        this.shardTransactionsLoader = new DataLoader(
-            async (src) => {
-                return await Promise.all(
-                    src.map(async (v) => {
-                        const cached = await this.shardTransactionsCache.get(v);
-                        if (cached) {
-                            return cached;
-                        }
-                        let loaded = await this.doCall(
-                            "getBlockTransactions",
-                            {
-                                workchain: v.workchain,
-                                seqno: v.seqno,
-                                shard: v.shard,
-                            },
-                            getBlockTransactions,
-                        );
-                        await this.shardTransactionsCache.set(v, loaded);
-                        return loaded;
-                    }),
-                );
-            },
-            {
-                cacheKeyFn: (src) =>
-                    src.workchain + ":" + src.shard + ":" + src.seqno,
-            },
+            (src) =>
+                this.doCall("getBlockTransactions", src, getBlockTransactions),
         );
     }
 
@@ -352,7 +310,7 @@ export class HttpApi {
     }
 
     async getShards(seqno: number) {
-        return await this.shardLoader.load(seqno);
+        return await this.shardCache.get(seqno);
     }
 
     async getBlockTransactions(
@@ -360,7 +318,7 @@ export class HttpApi {
         seqno: number,
         shard: string,
     ) {
-        return await this.shardTransactionsLoader.load({
+        return await this.shardTransactionsCache.get({
             workchain,
             seqno,
             shard,

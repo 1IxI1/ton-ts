@@ -43,7 +43,7 @@ export class MultisigOrder {
     public addSignature(
         ownerId: number,
         signature: Buffer,
-        multisig: MultisigWallet,
+        multisig: Pick<MultisigWallet, "owners">,
     ) {
         const signingHash = this.payload.hash();
         if (

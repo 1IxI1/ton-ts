@@ -31,6 +31,19 @@ function activeClient(wallet: MultisigWallet) {
 }
 
 describe("MultisigWallet providers", () => {
+    it("accepts both direct and opened wallets in addSignature", () => {
+        const wallet = new MultisigWallet(keys, 0, 123, 2);
+        const { client } = activeClient(wallet);
+        const order = createOrder(wallet);
+        const signature = sign(order.payload.hash(), owner.secretKey);
+
+        order.addSignature(1, signature, wallet);
+        expect(order.signatures[1]).toEqual(signature);
+        order.clearSignatures();
+        order.addSignature(1, signature, client.open(wallet));
+        expect(order.signatures[1]).toEqual(signature);
+    });
+
     it("maps public keys to owner IDs directly and through client.open", () => {
         const wallet = new MultisigWallet(keys, 0, 123, 2);
         const { client } = activeClient(wallet);

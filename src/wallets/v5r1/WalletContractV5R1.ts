@@ -68,16 +68,18 @@ export class WalletContractV5R1 implements Contract {
     static create<
         C extends WalletIdV5R1ClientContext | WalletIdV5R1CustomContext,
     >(
-        args: (C extends WalletIdV5R1ClientContext
-            ? {
-                  walletId?: Maybe<WalletIdV5R1<C>>;
-                  publicKey: Buffer;
-              }
-            : {
-                  workchain?: number;
-                  publicKey: Buffer;
-                  walletId?: Maybe<Partial<WalletIdV5R1<C>>>;
-              }) & { domain?: SignatureDomain },
+        args: {
+            publicKey: Buffer;
+            domain?: SignatureDomain;
+        } & (
+            | { walletId: WalletIdV5R1<C>; workchain?: number }
+            | (C extends WalletIdV5R1ClientContext
+                  ? { walletId?: Maybe<WalletIdV5R1<C>> }
+                  : {
+                        workchain?: number;
+                        walletId?: Maybe<Partial<WalletIdV5R1<C>>>;
+                    })
+        ),
     ) {
         let workchain = 0;
 

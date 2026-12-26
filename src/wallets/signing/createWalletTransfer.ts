@@ -56,7 +56,7 @@ function packSignatureToFront(
     signingMessage: Builder,
 ): Cell {
     const body = beginCell()
-        .storeBuffer(signature)
+        .storeBuffer(signature, 64)
         .storeBuilder(signingMessage)
         .endCell();
 
@@ -66,7 +66,7 @@ function packSignatureToFront(
 function packSignatureToTail(signature: Buffer, signingMessage: Builder): Cell {
     const body = beginCell()
         .storeBuilder(signingMessage)
-        .storeBuffer(signature)
+        .storeBuffer(signature, 64)
         .endCell();
 
     return body;

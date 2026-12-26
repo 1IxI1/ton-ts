@@ -36,6 +36,8 @@ export type WalletV4BasicSendArgs = {
     seqno: number;
     messages: MessageRelaxed[];
     sendMode?: Maybe<SendMode>;
+    /** One mode per message, in order. Use instead of sendMode for mixed modes. */
+    sendModes?: SendMode[];
     timeout?: Maybe<number>;
 };
 
@@ -169,13 +171,7 @@ export class WalletContractV4 implements Contract {
      */
     async sendTransfer(
         provider: ContractProvider,
-        args: {
-            seqno: number;
-            secretKey: Buffer;
-            messages: MessageRelaxed[];
-            sendMode?: Maybe<SendMode>;
-            timeout?: Maybe<number>;
-        },
+        args: WalletV4BasicSendArgs & { secretKey: Buffer },
     ) {
         let transfer = this.createTransfer(args);
         await this.send(provider, transfer);
@@ -194,6 +190,7 @@ export class WalletContractV4 implements Contract {
                 type: "sendMsg",
                 messages: args.messages,
                 sendMode: args.sendMode,
+                sendModes: args.sendModes,
             },
             ...("secretKey" in args
                 ? { secretKey: args.secretKey }

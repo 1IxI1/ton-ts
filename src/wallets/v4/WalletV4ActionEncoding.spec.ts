@@ -6,6 +6,8 @@ import {
     SendMode,
     storeMessageRelaxed,
 } from "@ton/core";
+import { randomTestKey } from "../../utils/testUtils";
+import { WalletContractV4, WalletV4BasicSendArgs } from "./WalletContractV4";
 import {
     loadExtendedAction,
     OutActionWalletV4,
@@ -78,6 +80,60 @@ describe("Wallet V4 sendMsg encoding", () => {
         expect(action).toMatchObject({ type: "sendMsg", sendMode });
         expect(action).not.toHaveProperty("sendModes");
         expect(encode(action).equals(cell)).toBe(true);
+    });
+
+    it.each([
+        [1, 3],
+        [1, 1],
+    ])("preserves decoded modes [%i, %i] through the transfer API", async (a, b) => {
+        const bytes = Buffer.from([0, a, b]);
+        const action = decode(
+            beginCell()
+                .storeBuffer(bytes)
+                .storeRef(first)
+                .storeRef(second)
+                .endCell(),
+        );
+        if (action.type !== "sendMsg") throw new Error("Expected sendMsg");
+
+        const { publicKey, secretKey } = randomTestKey("v4-transfer-modes");
+        const wallet = WalletContractV4.create({ workchain: 0, publicKey });
+        const base = { seqno: 37, timeout: 0 };
+        const signer = async () => Buffer.alloc(64);
+        const args: WalletV4BasicSendArgs = { ...base, ...action };
+        const request = await wallet.createRequest({ ...base, signer, action });
+        const transfer = await wallet.createTransfer({ ...args, signer });
+
+        const external = jest
+            .fn<Promise<void>, [Cell]>()
+            .mockResolvedValue(undefined);
+        await wallet.sendTransfer(
+            {
+                external,
+                getState: jest.fn(),
+                get: jest.fn(),
+                internal: jest.fn(),
+                open: jest.fn(),
+                getTransactions: jest.fn(),
+            },
+            {
+                ...base,
+                secretKey,
+                messages: args.messages,
+                sendMode: args.sendMode,
+                sendModes: args.sendModes,
+            },
+        );
+        expect(external).toHaveBeenCalledTimes(1);
+
+        for (const body of [request, transfer, external.mock.calls[0][0]]) {
+            // Skip the signature, wallet ID, expiration and seqno.
+            const slice = body.beginParse().skip(512 + 3 * 32);
+            expect(slice.loadBuffer(3)).toEqual(bytes);
+            expect(slice.loadRef().equals(first)).toBe(true);
+            expect(slice.loadRef().equals(second)).toBe(true);
+            slice.endParse();
+        }
     });
 
     it("requires exactly one send mode per message", () => {

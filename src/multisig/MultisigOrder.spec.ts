@@ -116,8 +116,8 @@ describe("MultisigOrder", () => {
     });
 
     it("should union signatures", () => {
-        let order1Builder = new MultisigOrderBuilder(123);
-        order1Builder.addMessage(
+        const builder = new MultisigOrderBuilder(123);
+        builder.addMessage(
             createInternalMessage(
                 true,
                 testAddress("address1"),
@@ -126,7 +126,7 @@ describe("MultisigOrder", () => {
             ),
             3,
         );
-        order1Builder.addMessage(
+        builder.addMessage(
             createInternalMessage(
                 true,
                 testAddress("address2"),
@@ -135,7 +135,7 @@ describe("MultisigOrder", () => {
             ),
             3,
         );
-        order1Builder.addMessage(
+        builder.addMessage(
             createInternalMessage(
                 true,
                 testAddress("address1"),
@@ -144,43 +144,18 @@ describe("MultisigOrder", () => {
             ),
             3,
         );
-        let order1 = order1Builder.build();
+        const payload = builder.build().payload;
+        const order1 = MultisigOrder.fromPayload(payload);
+        const order2 = MultisigOrder.fromPayload(payload);
         order1.sign(0, secretKeys[0]);
         order1.sign(1, secretKeys[1]);
         order1.sign(2, secretKeys[2]);
-        let order2Builder = new MultisigOrderBuilder(123);
-        order2Builder.addMessage(
-            createInternalMessage(
-                true,
-                testAddress("address1"),
-                1000000000n,
-                Cell.EMPTY,
-            ),
-            3,
-        );
-        order2Builder.addMessage(
-            createInternalMessage(
-                true,
-                testAddress("address2"),
-                0n,
-                beginCell().storeUint(3, 123).endCell(),
-            ),
-            3,
-        );
-        order2Builder.addMessage(
-            createInternalMessage(
-                true,
-                testAddress("address1"),
-                2000000000n,
-                Cell.EMPTY,
-            ),
-            3,
-        );
-        let order2 = order2Builder.build();
         order2.sign(3, secretKeys[3]);
         order2.sign(2, secretKeys[2]);
         order2.sign(5, secretKeys[5]);
+        const expected = { ...order1.signatures, ...order2.signatures };
         order1.unionSignatures(order2);
+        expect(order1.signatures).toEqual(expected);
         expect(Object.keys(order1.signatures)).toHaveLength(5);
     });
 

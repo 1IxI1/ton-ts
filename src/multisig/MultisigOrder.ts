@@ -66,6 +66,9 @@ export class MultisigOrder {
     }
 
     public unionSignatures(other: MultisigOrder) {
+        if (!this.payload.equals(other.payload)) {
+            throw Error("cannot merge signatures for different payloads");
+        }
         this.signatures = Object.assign({}, this.signatures, other.signatures);
     }
 
